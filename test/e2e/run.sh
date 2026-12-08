@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build owe for another architecture in Docker, run the test suites, and play
+# Build hwe for another architecture in Docker, run the test suites, and play
 # video end to end on a headless sway session.
 #
 # Usage: test/e2e/run.sh [platform]
@@ -10,7 +10,7 @@ set -eu
 
 platform=${1:-linux/arm64}
 root=$(cd "$(dirname "$0")/../.." && pwd)
-tag="owe-e2e:$(printf '%s' "$platform" | tr / -)"
+tag="hwe-e2e:$(printf '%s' "$platform" | tr / -)"
 target=${platform#linux/}
 
 # Map the Docker architecture to the uname and QEMU name.
@@ -33,5 +33,5 @@ fi
 
 docker build --platform "$platform" -t "$tag" "$root/test/e2e"
 exec docker run --rm --init --platform "$platform" \
-    -e OWE_E2E_EMULATED="$emulated" -e OWE_E2E_TIMEOUT_MULTIPLIER -e OWE_E2E_TIMEOUT \
+    -e HWE_E2E_EMULATED="$emulated" -e HWE_E2E_TIMEOUT_MULTIPLIER -e HWE_E2E_TIMEOUT \
     -v "$root:/src:ro" "$tag"

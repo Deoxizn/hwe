@@ -7,10 +7,10 @@
 #include <unistd.h>
 
 #include "log.h"
-#include "owe_spawn.h"
+#include "hwe_spawn.h"
 #include "strutil.h"
 
-/* Prefer the first omarchy-shell on PATH, then the session Omarchy tree. */
+/* Prefer the first hexciri-shell on PATH, then the session Hexciri tree. */
 static const char *shell_command(void) {
     static char resolved[PATH_MAX];
     const char *path = getenv("PATH");
@@ -21,7 +21,7 @@ static const char *shell_command(void) {
             size_t len = end ? (size_t)(end - cursor) : strlen(cursor);
             char candidate[PATH_MAX];
             if (len > 0 && len < sizeof(candidate)) {
-                snprintf(candidate, sizeof(candidate), "%.*s/omarchy-shell", (int)len, cursor);
+                snprintf(candidate, sizeof(candidate), "%.*s/hexciri-shell", (int)len, cursor);
                 if (access(candidate, X_OK) == 0) {
                     snprintf(resolved, sizeof(resolved), "%s", candidate);
                     return resolved;
@@ -31,22 +31,22 @@ static const char *shell_command(void) {
         }
     }
     {
-        const char *omarchy = getenv("OMARCHY_PATH");
-        if (omarchy && *omarchy) {
-            snprintf(resolved, sizeof(resolved), "%s/bin/omarchy-shell", omarchy);
+        const char *hexciri = getenv("HEXCIRI_PATH");
+        if (hexciri && *hexciri) {
+            snprintf(resolved, sizeof(resolved), "%s/bin/hexciri-shell", hexciri);
             if (access(resolved, X_OK) == 0) {
                 return resolved;
             }
         }
     }
-    return "omarchy-shell";
+    return "hexciri-shell";
 }
 
 static bool is_ascii_space(char c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-bool owed_shell_reply_accepted(const char *reply) {
+bool hwed_shell_reply_accepted(const char *reply) {
     const char *start;
     const char *end;
     size_t len;
@@ -65,33 +65,33 @@ bool owed_shell_reply_accepted(const char *reply) {
     return len == 0 || (len == 2 && memcmp(start, "ok", 2) == 0);
 }
 
-int owed_shell_plugin_set(bool enabled) {
+int hwed_shell_plugin_set(bool enabled) {
     char log[4096];
     const char *command = shell_command();
-    char *argv[] = { (char *)command, "shell", "setPluginEnabled", "omarchy.background",
+    char *argv[] = { (char *)command, "shell", "setPluginEnabled", "hexciri.background",
                      (char *)(enabled ? "true" : "false"), NULL };
     char *suspend[] = { (char *)command, "background", "setSuspended",
                         (char *)(enabled ? "false" : "true"), NULL };
-    /* omarchy-shell gives the shell 2 seconds to answer by default. A shell
+    /* hexciri-shell gives the shell 2 seconds to answer by default. A shell
      * that is still starting, as at login, can take longer to switch a
      * plugin, so let it use most of the time this call waits for it. */
-    setenv("OMARCHY_SHELL_IPC_TIMEOUT", "4s", 0);
+    setenv("HEXCIRI_SHELL_IPC_TIMEOUT", "4s", 0);
     /* Prevent any fallback to qs ipc from blocking on qtengine/xdg-desktop-portal. */
     setenv("QT_QPA_PLATFORMTHEME", "", 1);
     setenv("QT_NO_XDG_DESKTOP_PORTAL", "1", 1);
-    if (owe_spawn_capture(command, suspend, log, sizeof(log), 5000) == 0) {
-        OWE_INFO("shell background %s", enabled ? "enabled" : "disabled");
+    if (hwe_spawn_capture(command, suspend, log, sizeof(log), 5000) == 0) {
+        HWE_INFO("shell background %s", enabled ? "enabled" : "disabled");
         return 0;
     }
     /* setPluginEnabled prints "unknown" and exits 0 if the shell's plugin scan
-     * has not registered omarchy.background yet, so check stdout too. */
-    if (owe_spawn_capture(command, argv, log, sizeof(log), 5000) != 0 ||
-        !owed_shell_reply_accepted(log)) {
-        owe_trim(log);
-        OWE_WARN("shell background %s failed: %s", enabled ? "enable" : "disable",
+     * has not registered hexciri.background yet, so check stdout too. */
+    if (hwe_spawn_capture(command, argv, log, sizeof(log), 5000) != 0 ||
+        !hwed_shell_reply_accepted(log)) {
+        hwe_trim(log);
+        HWE_WARN("shell background %s failed: %s", enabled ? "enable" : "disable",
                  log[0] ? log : "command failed");
         return -1;
     }
-    OWE_INFO("shell background %s", enabled ? "enabled" : "disabled");
+    HWE_INFO("shell background %s", enabled ? "enabled" : "disabled");
     return 0;
 }

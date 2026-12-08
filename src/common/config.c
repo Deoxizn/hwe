@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-void owe_config_defaults(owe_config_t *cfg) {
+void hwe_config_defaults(hwe_config_t *cfg) {
     memset(cfg, 0, sizeof(*cfg));
     cfg->pause_fullscreen = true;
     cfg->pause_occupied_workspace = false;
@@ -58,8 +58,8 @@ static char *unquoted(char *text, char needle) {
     return NULL;
 }
 
-static bool parse_blocklist(owe_config_t *cfg, char *v) {
-    owe_trim(v);
+static bool parse_blocklist(hwe_config_t *cfg, char *v) {
+    hwe_trim(v);
     size_t len = strlen(v);
     if (len < 2 || *v != '[' || v[len - 1] != ']') return false;
     v[len - 1] = '\0';
@@ -84,7 +84,7 @@ static bool parse_blocklist(owe_config_t *cfg, char *v) {
         }
         if (quote && *v++ != quote) return false;
         name[used] = '\0';
-        if (!quote) owe_trim(name);
+        if (!quote) hwe_trim(name);
         if (!*name || cfg->blocklist_count >= 16) return false;
         snprintf(cfg->blocklist[cfg->blocklist_count], sizeof(cfg->blocklist[0]), "%s", name);
         cfg->blocklist_count++;
@@ -103,7 +103,7 @@ static bool parse_int(const char *value, int *out) {
     return true;
 }
 
-static bool apply_value(owe_config_t *cfg, const char *section, const char *key, char *value) {
+static bool apply_value(hwe_config_t *cfg, const char *section, const char *key, char *value) {
     if (strcmp(section, "pause") == 0) {
         if (strcmp(key, "fullscreen") == 0) {
             return parse_bool(value, &cfg->pause_fullscreen);
@@ -146,13 +146,13 @@ static bool apply_value(owe_config_t *cfg, const char *section, const char *key,
             return parse_int(value, &cfg->fade_ms);
         }
     }
-    OWE_WARN("unknown config key %s.%s", section[0] ? section : "(top)", key);
+    HWE_WARN("unknown config key %s.%s", section[0] ? section : "(top)", key);
     return true;
 }
 
-int owe_config_load(owe_config_t *cfg, const char *path) {
-    owe_config_t *destination = cfg;
-    owe_config_t parsed = *cfg;
+int hwe_config_load(hwe_config_t *cfg, const char *path) {
+    hwe_config_t *destination = cfg;
+    hwe_config_t parsed = *cfg;
     FILE *f;
     char line[512];
     char section[512] = "";
@@ -175,7 +175,7 @@ int owe_config_load(owe_config_t *cfg, const char *path) {
         if (hash) {
             *hash = '\0';
         }
-        owe_trim(line);
+        hwe_trim(line);
         if (pending_key[0]) {
             size_t used = strlen(pending_value);
             if (snprintf(pending_value + used, sizeof(pending_value) - used, " %s", line) >=
@@ -213,8 +213,8 @@ int owe_config_load(owe_config_t *cfg, const char *path) {
         {
             char *key = line;
             char *value = eq + 1;
-            owe_trim(key);
-            owe_trim(value);
+            hwe_trim(key);
+            hwe_trim(value);
             strip_quotes(value);
             if (value[0] == '[' && !unquoted(value, ']')) {
                 snprintf(pending_key, sizeof(pending_key), "%s", key);
@@ -255,7 +255,7 @@ int owe_config_load(owe_config_t *cfg, const char *path) {
     *destination = *cfg;
     return 0;
 invalid:
-    OWE_ERROR("Invalid config at %s:%u", path, line_number);
+    HWE_ERROR("Invalid config at %s:%u", path, line_number);
     fclose(f);
     errno = EINVAL;
     return -1;

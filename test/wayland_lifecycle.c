@@ -7,7 +7,7 @@
 struct proxy { bool alive; };
 static struct proxy proxies[32];
 static int proxy_count, windows, surfaces, failure, created_w, created_h;
-static owe_app_t app;
+static hwe_app_t app;
 
 static struct wl_proxy *new_proxy(void) {
     CHECK(proxy_count < 32);
@@ -46,31 +46,31 @@ void wl_egl_window_resize(struct wl_egl_window *window, int width, int height, i
     created_h = height;
 }
 void wl_egl_window_destroy(struct wl_egl_window *window) { (void)window; windows--; }
-void *owe_egl_create_window_surface(struct owe_egl *egl, void *window) {
+void *hwe_egl_create_window_surface(struct hwe_egl *egl, void *window) {
     (void)egl; (void)window;
     if (failure == 3) return NULL;
     surfaces++;
     return (void *)(uintptr_t)2;
 }
-void owe_egl_destroy_output(struct owe_egl *egl, struct owe_output *out) {
+void hwe_egl_destroy_output(struct hwe_egl *egl, struct hwe_output *out) {
     (void)egl;
     if (out->egl_surface) { surfaces--; out->egl_surface = NULL; }
 }
-owe_app_t *owe_app_get(void) { return &app; }
-void owe_app_request_render(void) {}
-bool owe_still_has_image(struct owe_still *still) { (void)still; return false; }
+hwe_app_t *hwe_app_get(void) { return &app; }
+void hwe_app_request_render(void) {}
+bool hwe_still_has_image(struct hwe_still *still) { (void)still; return false; }
 
 int main(void) {
-    app.egl = (struct owe_egl *)(uintptr_t)3;
+    app.egl = (struct hwe_egl *)(uintptr_t)3;
     for (failure = 0; failure <= 3; failure++) {
         memset(proxies, 0, sizeof(proxies));
         proxy_count = windows = surfaces = created_w = created_h = 0;
-        struct owe_wayland wl = {0};
+        struct hwe_wayland wl = {0};
         wl.compositor = (struct wl_compositor *)(uintptr_t)4;
         wl.layer_shell = (struct zwlr_layer_shell_v1 *)(uintptr_t)5;
         wl.viewporter = (struct wp_viewporter *)(uintptr_t)6;
         wl.fractional_scale = (struct wp_fractional_scale_manager_v1 *)(uintptr_t)7;
-        owe_output_t *out = output_new(&wl, (struct wl_output *)new_proxy(), 1);
+        hwe_output_t *out = output_new(&wl, (struct wl_output *)new_proxy(), 1);
         if (failure == 1) {
             CHECK(out == NULL);
         } else {
@@ -97,25 +97,25 @@ int main(void) {
     proxy_count = windows = surfaces = created_w = created_h = 0;
     app.egl = NULL;
     {
-        struct owe_wayland wl = {0};
+        struct hwe_wayland wl = {0};
         wl.compositor = (struct wl_compositor *)(uintptr_t)4;
         wl.layer_shell = (struct zwlr_layer_shell_v1 *)(uintptr_t)5;
-        owe_output_t *out = output_new(&wl, (struct wl_output *)new_proxy(), 1);
+        hwe_output_t *out = output_new(&wl, (struct wl_output *)new_proxy(), 1);
         CHECK(out && !out->egl_window && !out->egl_surface);
         layer_configure(out, out->layer, 1, 3840, 2160);
         CHECK(!out->egl_window && !out->egl_surface);
-        app.egl = (struct owe_egl *)(uintptr_t)3;
-        owe_wayland_attach_egl(&wl, app.egl);
+        app.egl = (struct hwe_egl *)(uintptr_t)3;
+        hwe_wayland_attach_egl(&wl, app.egl);
         CHECK(out->egl_window && out->egl_surface);
         CHECK(created_w == 3840 && created_h == 2160 && out->egl_w == 3840 && out->egl_h == 2160);
-        owe_wayland_destroy_outputs(&wl);
+        hwe_wayland_destroy_outputs(&wl);
         CHECK(wl.output_count == 0 && windows == 0 && surfaces == 0);
         for (int i = 0; i < proxy_count; i++) CHECK(!proxies[i].alive);
     }
     puts("Wayland creation failures release every owned proxy");
     failure = 0;
     proxy_count = 0;
-    struct owe_wayland wl = {0};
+    struct hwe_wayland wl = {0};
     registry_global(&wl, NULL, 1, "wl_output", 4);
     CHECK(wl.pending_outputs && !wl.output_count);
     registry_global(&wl, NULL, 2, "wl_output", 4);
@@ -137,15 +137,15 @@ int main(void) {
     wl.outputs->frame_ready = 1;
     wl.outputs->frame_pending = 0;
     wl.outputs->skip_render = 0;
-    CHECK(!owe_wayland_has_pending_retry(&wl));
+    CHECK(!hwe_wayland_has_pending_retry(&wl));
     wl.outputs->frame_pending = 1;
-    CHECK(owe_wayland_has_pending_retry(&wl));
+    CHECK(hwe_wayland_has_pending_retry(&wl));
     wl.outputs->frame_ready = 0;
-    CHECK(!owe_wayland_has_pending_retry(&wl));
+    CHECK(!hwe_wayland_has_pending_retry(&wl));
     wl.outputs->frame_ready = 1;
     wl.outputs->skip_render = 1;
-    CHECK(!owe_wayland_has_pending_retry(&wl));
-    owe_wayland_destroy_outputs(&wl);
+    CHECK(!hwe_wayland_has_pending_retry(&wl));
+    hwe_wayland_destroy_outputs(&wl);
     wl_compositor_destroy(wl.compositor);
     zwlr_layer_shell_v1_destroy(wl.layer_shell);
     wp_fractional_scale_manager_v1_destroy(wl.fractional_scale);

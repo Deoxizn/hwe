@@ -43,7 +43,7 @@ static void test_window_resize(struct wl_egl_window *window, int width, int heig
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
 
-void owe_output_buffer_size(const owe_output_t *out, int *w, int *h) { *w = out->width; *h = out->height; }
+void hwe_output_buffer_size(const hwe_output_t *out, int *w, int *h) { *w = out->width; *h = out->height; }
 
 /* Desktop OpenGL and OpenGL ES must pass the same checks, because drivers on
  * ARM SoCs can expose only OpenGL ES. */
@@ -61,25 +61,25 @@ static void check_api(EGLDisplay display, bool gles) {
     EGLSurface surface = eglCreatePbufferSurface(display, config, size);
     CHECK(surface != EGL_NO_SURFACE);
     CHECK(eglMakeCurrent(display, surface, surface, context));
-    struct owe_egl egl = {.display = display, .context = context, .current = surface, .gles = gles};
-    CHECK(owe_egl_make_current(&egl) == 0);
+    struct hwe_egl egl = {.display = display, .context = context, .current = surface, .gles = gles};
+    CHECK(hwe_egl_make_current(&egl) == 0);
     CHECK(eglGetCurrentSurface(EGL_DRAW) == surface && egl.current == surface);
-    owe_output_t output = {.egl_surface = surface};
-    owe_egl_destroy_output(&egl, &output);
+    hwe_output_t output = {.egl_surface = surface};
+    hwe_egl_destroy_output(&egl, &output);
     CHECK(!output.egl_surface && egl.current == EGL_NO_SURFACE);
     CHECK(eglGetCurrentSurface(EGL_DRAW) == EGL_NO_SURFACE);
     CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
-    CHECK(owe_egl_make_current(&egl) == 0);
+    CHECK(hwe_egl_make_current(&egl) == 0);
     CHECK(eglGetCurrentContext() == context);
     CHECK(compile_shader(GL_FRAGMENT_SHADER, gles, "invalid shader") == 0);
     CHECK(blit_init(&egl.blit, gles) == 0);
     GLint max_size = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
     const uint8_t rgba[] = {255, 0, 0, 255};
-    CHECK(owe_egl_tex_from_rgba(&egl, rgba, max_size + 1, 1) == 0);
-    GLuint texture = owe_egl_tex_from_rgba(&egl, rgba, 1, 1);
+    CHECK(hwe_egl_tex_from_rgba(&egl, rgba, max_size + 1, 1) == 0);
+    GLuint texture = hwe_egl_tex_from_rgba(&egl, rgba, 1, 1);
     CHECK(texture && glIsTexture(texture));
-    owe_egl_tex_free(&egl, texture);
+    hwe_egl_tex_free(&egl, texture);
     /* A context first made current without a surface can keep GL_NONE as the
      * default framebuffer's draw and read buffers, as NVIDIA does. Binding an
      * output must still draw to its back buffer. */
@@ -89,8 +89,8 @@ static void check_api(EGLDisplay display, bool gles) {
     glReadBuffer(GL_NONE);
     EGLSurface window = eglCreatePbufferSurface(display, config, size);
     CHECK(window != EGL_NO_SURFACE);
-    owe_output_t drawn = {.egl_surface = window, .width = 2, .height = 2, .scale = 1};
-    CHECK(owe_egl_prepare_output(&egl, &drawn) == 0);
+    hwe_output_t drawn = {.egl_surface = window, .width = 2, .height = 2, .scale = 1};
+    CHECK(hwe_egl_prepare_output(&egl, &drawn) == 0);
     GLint draw_buffer = 0;
     GLint read_buffer = 0;
     glGetIntegerv(GL_DRAW_BUFFER0, &draw_buffer);
@@ -116,23 +116,23 @@ static void check_api(EGLDisplay display, bool gles) {
         glSamplerParameteri(dirty_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         glBindSampler(0, dirty_sampler);
     }
-    texture = owe_egl_tex_from_rgba(&egl, rgba2x2, 2, 2);
+    texture = hwe_egl_tex_from_rgba(&egl, rgba2x2, 2, 2);
     CHECK(texture);
-    owe_egl_draw_texture(&egl, &drawn, texture, 1.0f, 2, 2);
+    hwe_egl_draw_texture(&egl, &drawn, texture, 1.0f, 2, 2);
     uint8_t pixel[4] = {0};
     glReadPixels(1, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
     CHECK(pixel[0] == 255 && pixel[1] == 0 && pixel[2] == 0 && pixel[3] == 255);
     if (dirty_sampler) glDeleteSamplers(1, &dirty_sampler);
-    owe_egl_tex_free(&egl, texture);
+    hwe_egl_tex_free(&egl, texture);
     CHECK(glGetError() == GL_NO_ERROR);
-    owe_egl_destroy_output(&egl, &drawn);
+    hwe_egl_destroy_output(&egl, &drawn);
     /* A new output's window must have its size before its surface is first made
      * current. Mesa takes the surface's first buffer at the size the window has
      * then, so a later resize leaves the first frame in the 64x64 the window is
      * created with. */
     EGLSurface fresh = eglCreatePbufferSurface(display, config, size);
     CHECK(fresh != EGL_NO_SURFACE);
-    owe_output_t sized = {.egl_surface = fresh, .egl_window = (struct wl_egl_window *)&sized,
+    hwe_output_t sized = {.egl_surface = fresh, .egl_window = (struct wl_egl_window *)&sized,
                           .egl_w = 64, .egl_h = 64, .width = 1920, .height = 1080, .scale = 1};
     watched_surface = fresh;
     window_resizes = 0;
@@ -140,26 +140,26 @@ static void check_api(EGLDisplay display, bool gles) {
     swap_interval_calls = 0;
     last_swap_interval = -1;
     swap_interval_surface = EGL_NO_SURFACE;
-    CHECK(owe_egl_prepare_output(&egl, &sized) == 0);
+    CHECK(hwe_egl_prepare_output(&egl, &sized) == 0);
     CHECK(window_resizes == 1 && resized_w == 1920 && resized_h == 1080);
     CHECK(!current_before_resize);
     CHECK(swap_interval_calls == 1 && last_swap_interval == 0 && swap_interval_surface == fresh);
-    CHECK(owe_egl_prepare_output(&egl, &sized) == 0);
+    CHECK(hwe_egl_prepare_output(&egl, &sized) == 0);
     CHECK(window_resizes == 1 && swap_interval_calls == 1);
     /* Rebinding the same output surface after switching away must not repeat
      * eglSwapInterval, and destroying the output must reset the flag. */
     CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context));
     egl.current = EGL_NO_SURFACE;
-    CHECK(owe_egl_prepare_output(&egl, &sized) == 0);
+    CHECK(hwe_egl_prepare_output(&egl, &sized) == 0);
     CHECK(swap_interval_calls == 1);
     /* An unconfigured 0x0 output must never call wl_egl_window_resize(0, 0). */
     sized.width = 0;
     sized.height = 0;
-    CHECK(owe_egl_prepare_output(&egl, &sized) == 0);
+    CHECK(hwe_egl_prepare_output(&egl, &sized) == 0);
     CHECK(window_resizes == 1);
     watched_surface = EGL_NO_SURFACE;
     sized.egl_window = NULL;
-    owe_egl_destroy_output(&egl, &sized);
+    hwe_egl_destroy_output(&egl, &sized);
     CHECK(!sized.swap_interval_set);
     glDeleteBuffers(1, &egl.blit.vbo);
     glDeleteVertexArrays(1, &egl.blit.vao);

@@ -10,7 +10,7 @@
 static int spawns;
 /* When set, a spawn starts a fake renderer that creates its socket late. */
 static int socket_after_ms = -1;
-int owe_spawn(const char *file, char *const argv[], pid_t *pid) {
+int hwe_spawn(const char *file, char *const argv[], pid_t *pid) {
     (void)file;
     spawns++;
     if (socket_after_ms < 0) return -1;
@@ -33,8 +33,8 @@ int owe_spawn(const char *file, char *const argv[], pid_t *pid) {
 }
 
 int main(void) {
-    struct owed_supervisor supervisor = {0};
-    CHECK(owed_supervisor_send(&supervisor, "{}", NULL, 0) < 0);
+    struct hwed_supervisor supervisor = {0};
+    CHECK(hwed_supervisor_send(&supervisor, "{}", NULL, 0) < 0);
     CHECK(spawns == 0);
     pid_t child = fork();
     CHECK(child >= 0);
@@ -42,24 +42,24 @@ int main(void) {
     siginfo_t info;
     CHECK(waitid(P_PID, (id_t)child, &info, WEXITED | WNOWAIT) == 0);
     supervisor.child = child;
-    CHECK(owed_supervisor_send(&supervisor, "{}", NULL, 0) < 0);
+    CHECK(hwed_supervisor_send(&supervisor, "{}", NULL, 0) < 0);
     CHECK(supervisor.child == 0 && spawns == 0);
     supervisor.next_restart = monotonic_ms() + 2000;
-    owed_supervisor_stop(&supervisor);
+    hwed_supervisor_stop(&supervisor);
     CHECK(supervisor.next_restart == 0);
     puts("only explicit supervisor restarts spawn renderers");
 
     /* A renderer that needs more than one second to start, as on a slow ARM
      * board, must not be stopped and started again. */
-    char dir[] = "/tmp/owe-supervisor-XXXXXX";
+    char dir[] = "/tmp/hwe-supervisor-XXXXXX";
     CHECK(mkdtemp(dir));
-    struct owed_supervisor slow = {0};
+    struct hwed_supervisor slow = {0};
     snprintf(slow.socket_path, sizeof(slow.socket_path), "%s/render.sock", dir);
     socket_after_ms = 1500;
     int before = spawns;
-    CHECK(owed_supervisor_ensure_running(&slow) == 0);
-    CHECK(slow.child > 0 && spawns == before + 1 && owed_render_is_alive(&slow));
-    owed_supervisor_stop(&slow);
+    CHECK(hwed_supervisor_ensure_running(&slow) == 0);
+    CHECK(slow.child > 0 && spawns == before + 1 && hwed_render_is_alive(&slow));
+    hwed_supervisor_stop(&slow);
     CHECK(slow.child == 0);
     unlink(slow.socket_path);
     puts("a renderer that starts in 1.5 seconds is accepted");
@@ -67,37 +67,37 @@ int main(void) {
     /* A renderer that needs longer than the start wait keeps running. The
      * daemon gets no commands through to it until it has its socket, and
      * then uses it without a second spawn. */
-    struct owed_supervisor late = {0};
+    struct hwed_supervisor late = {0};
     snprintf(late.socket_path, sizeof(late.socket_path), "%s/render.sock", dir);
     socket_after_ms = 3000;
     before = spawns;
-    CHECK(owed_supervisor_ensure_running(&late) == 1);
-    CHECK(late.child > 0 && owed_supervisor_starting(&late));
-    CHECK(owed_supervisor_send(&late, "{}", NULL, 0) < 0);
+    CHECK(hwed_supervisor_ensure_running(&late) == 1);
+    CHECK(late.child > 0 && hwed_supervisor_starting(&late));
+    CHECK(hwed_supervisor_send(&late, "{}", NULL, 0) < 0);
     int64_t deadline = monotonic_ms() + 3000;
-    while (!owed_supervisor_poll_start(&late) && monotonic_ms() < deadline) usleep(20000);
-    CHECK(!owed_supervisor_starting(&late) && late.child > 0);
-    CHECK(owed_supervisor_ensure_running(&late) == 0 && spawns == before + 1);
-    owed_supervisor_stop(&late);
+    while (!hwed_supervisor_poll_start(&late) && monotonic_ms() < deadline) usleep(20000);
+    CHECK(!hwed_supervisor_starting(&late) && late.child > 0);
+    CHECK(hwed_supervisor_ensure_running(&late) == 0 && spawns == before + 1);
+    hwed_supervisor_stop(&late);
     unlink(late.socket_path);
     puts("a renderer that starts in 3 seconds is used when its socket appears");
 
     /* A renderer that never creates its socket is stopped when its late
      * time ends. The next automatic start must wait, so the daemon can serve
      * its clients in between. */
-    struct owed_supervisor hung = {0};
+    struct hwed_supervisor hung = {0};
     snprintf(hung.socket_path, sizeof(hung.socket_path), "%s/render.sock", dir);
     socket_after_ms = 60000;
     before = spawns;
-    CHECK(owed_supervisor_ensure_running(&hung) == 1);
+    CHECK(hwed_supervisor_ensure_running(&hung) == 1);
     CHECK(hung.child > 0 && spawns == before + 1);
-    while (owed_supervisor_starting(&hung)) {
-        CHECK(owed_supervisor_poll_start(&hung) == 0);
+    while (hwed_supervisor_starting(&hung)) {
+        CHECK(hwed_supervisor_poll_start(&hung) == 0);
         usleep(20000);
     }
     CHECK(hung.child == 0);
     CHECK(hung.next_restart >= monotonic_ms() + RENDER_RETRY_MS - 1000);
-    CHECK(owed_supervisor_ensure_running(&hung) != 0 && spawns == before + 1);
+    CHECK(hwed_supervisor_ensure_running(&hung) != 0 && spawns == before + 1);
     CHECK(rmdir(dir) == 0);
     puts("a renderer that never starts delays the next start");
 }

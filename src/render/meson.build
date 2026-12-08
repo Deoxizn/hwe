@@ -8,7 +8,7 @@ render_sources = files(
   'feed.c',
 )
 
-owe_render = executable('owe-render',
+hwe_render = executable('hwe-render',
   render_sources + common_sources + yyjson_sources + [layer_shell_client_h, layer_shell_c, xdg_shell_c,
     viewporter_client_h, viewporter_c, fractional_scale_client_h, fractional_scale_c],
   include_directories : [common_inc, yyjson_inc],

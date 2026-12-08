@@ -1,4 +1,4 @@
-#include "owe_spawn.h"
+#include "hwe_spawn.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -14,7 +14,7 @@
 
 extern char **environ;
 
-int owe_spawn(const char *file, char *const argv[], pid_t *pid_out) {
+int hwe_spawn(const char *file, char *const argv[], pid_t *pid_out) {
     pid_t pid;
     int rc = posix_spawnp(&pid, file, NULL, NULL, argv, environ);
     if (rc != 0) {
@@ -33,12 +33,12 @@ static int64_t ms_since(const struct timespec *start) {
            (int64_t)(now.tv_nsec - start->tv_nsec) / 1000000;
 }
 
-int owe_spawn_capture(const char *file, char *const argv[], char *out, unsigned long out_len,
+int hwe_spawn_capture(const char *file, char *const argv[], char *out, unsigned long out_len,
                       int timeout_ms) {
-    return owe_spawn_capture_cancel(file, argv, out, out_len, timeout_ms, NULL);
+    return hwe_spawn_capture_cancel(file, argv, out, out_len, timeout_ms, NULL);
 }
 
-int owe_spawn_capture_cancel(const char *file, char *const argv[], char *out,
+int hwe_spawn_capture_cancel(const char *file, char *const argv[], char *out,
                              unsigned long out_len, int timeout_ms, const atomic_bool *cancel) {
     int pipefd[2] = { -1, -1 };
     posix_spawn_file_actions_t fa;

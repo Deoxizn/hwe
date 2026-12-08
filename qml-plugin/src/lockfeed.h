@@ -12,7 +12,7 @@ class QSocketNotifier;
 class QSGTexture;
 struct LockFeedFrameCache;
 
-/* Displays the frame stream that the OWE renderer publishes on its lock feed
+/* Displays the frame stream that the HWE renderer publishes on its lock feed
  * socket. The renderer owns the buffers and sends them as memfds, so this item
  * only maps them and copies the newest frame into a QImage for upload. */
 class LockFeed : public QQuickItem {

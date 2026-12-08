@@ -37,9 +37,9 @@ struct still_job {
     atomic_bool cancelled;
 };
 
-struct owe_still {
-    struct owe_wayland *wl;
-    struct owe_egl *egl;
+struct hwe_still {
+    struct hwe_wayland *wl;
+    struct hwe_egl *egl;
     unsigned int tex;
     int tex_w;
     int tex_h;
@@ -64,8 +64,8 @@ static int64_t elapsed_ms(const struct timespec *a, const struct timespec *b) {
     return (int64_t)(b->tv_sec - a->tv_sec) * 1000 + (int64_t)(b->tv_nsec - a->tv_nsec) / 1000000;
 }
 
-struct owe_still *owe_still_new(struct owe_wayland *wl, struct owe_egl *egl) {
-    struct owe_still *s = calloc(1, sizeof(*s));
+struct hwe_still *hwe_still_new(struct hwe_wayland *wl, struct hwe_egl *egl) {
+    struct hwe_still *s = calloc(1, sizeof(*s));
     if (!s) {
         return NULL;
     }
@@ -75,13 +75,13 @@ struct owe_still *owe_still_new(struct owe_wayland *wl, struct owe_egl *egl) {
     return s;
 }
 
-static void still_job_join(struct owe_still *s);
+static void still_job_join(struct hwe_still *s);
 
-void owe_still_free(struct owe_still *s) {
+void hwe_still_free(struct hwe_still *s) {
     if (!s) {
         return;
     }
-    owe_still_unload(s);
+    hwe_still_unload(s);
     still_job_join(s);
     free(s);
 }
@@ -109,7 +109,7 @@ static void set_colorspace(struct SwsContext *sws, const AVFrame *frame) {
     }
     if (sws_getColorspaceDetails(sws, &inv_table, &src_range, &table, &dst_range, &brightness,
                                  &contrast, &saturation) < 0) {
-        OWE_WARN("still colourspace not applied, using swscale defaults");
+        HWE_WARN("still colourspace not applied, using swscale defaults");
         return;
     }
     if (frame->colorspace != AVCOL_SPC_UNSPECIFIED) {
@@ -120,7 +120,7 @@ static void set_colorspace(struct SwsContext *sws, const AVFrame *frame) {
     }
     if (sws_setColorspaceDetails(sws, inv_table, src_range, table, dst_range, brightness,
                                  contrast, saturation) < 0) {
-        OWE_WARN("still colourspace not applied, using swscale defaults");
+        HWE_WARN("still colourspace not applied, using swscale defaults");
     }
 }
 
@@ -176,7 +176,7 @@ static int decode_first_frame(const char *path, int max_w, int max_h, uint8_t **
     if (!fmt) return -1;
     fmt->interrupt_callback = (AVIOInterruptCB){decode_cancelled, cancelled};
     if (avformat_open_input(&fmt, path, NULL, NULL) < 0) {
-        OWE_ERROR("avformat_open_input failed: %s", path);
+        HWE_ERROR("avformat_open_input failed: %s", path);
         return -1;
     }
     /* Image demuxers name the codec when they open the file. The stream probe
@@ -379,20 +379,20 @@ static void job_free(struct still_job *job) {
     free(job);
 }
 
-static void still_job_release(struct owe_still *s) {
+static void still_job_release(struct hwe_still *s) {
     job_free(s->job);
     s->job = NULL;
 }
 
 /* Only shutdown waits for a decoder. Replacements queue the newest request,
  * cancel the old one and reap it from its completion pipe on the event loop. */
-static void still_job_join(struct owe_still *s) {
+static void still_job_join(struct hwe_still *s) {
     if (!s->job) return;
     if (!s->job->ready) pthread_join(s->job->thread, NULL);
     still_job_release(s);
 }
 
-int owe_still_start(struct owe_still *s, const char *path, int max_w, int max_h) {
+int hwe_still_start(struct hwe_still *s, const char *path, int max_w, int max_h) {
     if (!s || !path || !*path) return -1;
     struct still_job *job = calloc(1, sizeof(*job));
     if (!job) return -1;
@@ -419,28 +419,28 @@ int owe_still_start(struct owe_still *s, const char *path, int max_w, int max_h)
     return 0;
 }
 
-int owe_still_fd(struct owe_still *s) {
+int hwe_still_fd(struct hwe_still *s) {
     return s && s->job ? s->job->done_fd[0] : -1;
 }
 
-bool owe_still_busy(struct owe_still *s) {
+bool hwe_still_busy(struct hwe_still *s) {
     return s && s->job != NULL;
 }
 
-bool owe_still_transition_waiting(struct owe_still *s) {
+bool hwe_still_transition_waiting(struct hwe_still *s) {
     if (!s || !s->fade_out || !s->job) return false;
     if (atomic_load(&s->job->cancelled) && !s->queued) return false;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     if (elapsed_ms(&s->requested_at, &now) < 1000) return true;
     /* An optional image must not block video playback indefinitely. */
-    OWE_WARN("Transition image timed out, showing video: %s",
+    HWE_WARN("Transition image timed out, showing video: %s",
              s->queued ? s->queued->path : s->job->path);
-    owe_still_unload(s);
+    hwe_still_unload(s);
     return false;
 }
 
-int owe_still_decoded_max(struct owe_still *s, int *w, int *h) {
+int hwe_still_decoded_max(struct hwe_still *s, int *w, int *h) {
     if (!s) {
         return -1;
     }
@@ -453,7 +453,7 @@ int owe_still_decoded_max(struct owe_still *s, int *w, int *h) {
     return 0;
 }
 
-void owe_still_cancel(struct owe_still *s) {
+void hwe_still_cancel(struct hwe_still *s) {
     if (!s) return;
     job_free(s->queued);
     s->queued = NULL;
@@ -463,9 +463,9 @@ void owe_still_cancel(struct owe_still *s) {
     }
 }
 
-int owe_still_poll(struct owe_still *s) {
+int hwe_still_poll(struct hwe_still *s) {
     struct still_job *job;
-    owe_output_t *outs;
+    hwe_output_t *outs;
     unsigned int tex;
     if (!s || !s->job) {
         return 0;
@@ -478,7 +478,7 @@ int owe_still_poll(struct owe_still *s) {
             if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
                 return 0;
             }
-            OWE_ERROR("still job read failed");
+            HWE_ERROR("still job read failed");
             still_job_join(s);
             return -1;
         }
@@ -495,30 +495,30 @@ int owe_still_poll(struct owe_still *s) {
             return 0;
         }
         if (job->rc != 0 || !job->rgba) {
-            OWE_ERROR("still decode failed: %s", job->path);
+            HWE_ERROR("still decode failed: %s", job->path);
             still_job_release(s);
             return -1;
         }
         job->ready = 1;
     }
-    outs = owe_wayland_outputs(s->wl);
+    outs = hwe_wayland_outputs(s->wl);
     while (outs && !outs->egl_surface) outs = outs->next;
     if (!outs) {
         /* Keep the decoded frame until an output can take the upload. */
         return 0;
     }
-    if (owe_egl_prepare_output(s->egl, outs) != 0) {
+    if (hwe_egl_prepare_output(s->egl, outs) != 0) {
         still_job_release(s);
         return -1;
     }
-    tex = owe_egl_tex_from_rgba(s->egl, job->rgba, job->w, job->h);
+    tex = hwe_egl_tex_from_rgba(s->egl, job->rgba, job->w, job->h);
     if (!tex) {
-        OWE_ERROR("still texture upload failed");
+        HWE_ERROR("still texture upload failed");
         still_job_release(s);
         return -1;
     }
     if (s->tex) {
-        owe_egl_tex_free(s->egl, s->tex);
+        hwe_egl_tex_free(s->egl, s->tex);
     }
     s->tex = tex;
     s->tex_w = job->w;
@@ -529,19 +529,19 @@ int owe_still_poll(struct owe_still *s) {
     s->max_h = job->max_h;
     snprintf(s->path, sizeof(s->path), "%s", job->path);
     clock_gettime(CLOCK_MONOTONIC, &s->loaded_at);
-    OWE_INFO("still loaded %s (%dx%d)", s->path, s->tex_w, s->tex_h);
+    HWE_INFO("still loaded %s (%dx%d)", s->path, s->tex_w, s->tex_h);
     still_job_release(s);
-    owe_app_request_render();
+    hwe_app_request_render();
     return 1;
 }
 
-void owe_still_unload(struct owe_still *s) {
+void hwe_still_unload(struct hwe_still *s) {
     if (!s) {
         return;
     }
-    owe_still_cancel(s);
+    hwe_still_cancel(s);
     if (s->tex && s->egl) {
-        if (owe_egl_make_current(s->egl) == 0) owe_egl_tex_free(s->egl, s->tex);
+        if (hwe_egl_make_current(s->egl) == 0) hwe_egl_tex_free(s->egl, s->tex);
     }
     s->tex = 0;
     s->fade_out = false;
@@ -551,17 +551,17 @@ void owe_still_unload(struct owe_still *s) {
     s->path[0] = '\0';
 }
 
-bool owe_still_has_image(struct owe_still *s) {
+bool hwe_still_has_image(struct hwe_still *s) {
     return s && s->tex != 0;
 }
 
-const char *owe_still_path(struct owe_still *s) {
+const char *hwe_still_path(struct hwe_still *s) {
     return s ? s->path : "";
 }
 
 /* Returns true when the frame is the last frame of the fade. The alpha and the
  * result come from 1 clock read, so they cannot disagree at the fade end. */
-bool owe_still_render_output(struct owe_still *s, struct owe_output *out) {
+bool hwe_still_render_output(struct hwe_still *s, struct hwe_output *out) {
     struct timespec now;
     float alpha = 1.0f;
     bool last = true;
@@ -581,20 +581,20 @@ bool owe_still_render_output(struct owe_still *s, struct owe_output *out) {
     } else if (s->fade_out) {
         alpha = 0.0f;
     }
-    owe_egl_draw_texture(s->egl, out, s->tex, alpha, s->tex_w, s->tex_h);
+    hwe_egl_draw_texture(s->egl, out, s->tex, alpha, s->tex_w, s->tex_h);
     return last;
 }
 
-void owe_still_render_opaque(struct owe_still *s, struct owe_output *out) {
+void hwe_still_render_opaque(struct hwe_still *s, struct hwe_output *out) {
     if (!s || !s->tex || !out) {
         return;
     }
-    owe_egl_draw_texture(s->egl, out, s->tex, 1.0f, s->tex_w, s->tex_h);
+    hwe_egl_draw_texture(s->egl, out, s->tex, 1.0f, s->tex_w, s->tex_h);
 }
 
 /* Blend a fading still over whatever is already in the framebuffer. Returns
  * true when the frame is the last frame of the fade. */
-bool owe_still_render_overlay(struct owe_still *s, struct owe_output *out) {
+bool hwe_still_render_overlay(struct hwe_still *s, struct hwe_output *out) {
     struct timespec now;
     float alpha = 1.0f;
     bool last = true;
@@ -602,7 +602,7 @@ bool owe_still_render_overlay(struct owe_still *s, struct owe_output *out) {
         return true;
     }
     if (s->held) {
-        owe_egl_draw_texture_overlay(s->egl, out, s->tex, 1.0f, s->tex_w, s->tex_h);
+        hwe_egl_draw_texture_overlay(s->egl, out, s->tex, 1.0f, s->tex_w, s->tex_h);
         return true;
     }
     /* Decode and output delays must not consume the visible transition. */
@@ -623,11 +623,11 @@ bool owe_still_render_overlay(struct owe_still *s, struct owe_output *out) {
     } else {
         alpha = s->fade_in ? 1.0f : 0.0f;
     }
-    owe_egl_draw_texture_overlay(s->egl, out, s->tex, alpha, s->tex_w, s->tex_h);
+    hwe_egl_draw_texture_overlay(s->egl, out, s->tex, alpha, s->tex_w, s->tex_h);
     return last;
 }
 
-void owe_still_set_fade_ms(struct owe_still *s, int ms) {
+void hwe_still_set_fade_ms(struct hwe_still *s, int ms) {
     if (s) {
         s->fade_ms = ms;
     }
@@ -635,7 +635,7 @@ void owe_still_set_fade_ms(struct owe_still *s, int ms) {
 
 /* Draw the decoded still over the incoming video and fade it out, so a still
  * to video switch keeps the wallpaper transition instead of a hard cut. */
-void owe_still_set_fade_out(struct owe_still *s, int ms) {
+void hwe_still_set_fade_out(struct hwe_still *s, int ms) {
     if (s) {
         s->fade_out = true;
         s->fade_in = false;
@@ -648,11 +648,11 @@ void owe_still_set_fade_out(struct owe_still *s, int ms) {
 
 /* Keep the still opaque over the video while another surface still covers the
  * renderer. The fade starts at the first draw after the release. */
-bool owe_still_held(struct owe_still *s) {
+bool hwe_still_held(struct hwe_still *s) {
     return s && s->held;
 }
 
-void owe_still_set_held(struct owe_still *s, bool held) {
+void hwe_still_set_held(struct hwe_still *s, bool held) {
     if (s) {
         s->held = held;
     }
@@ -660,7 +660,7 @@ void owe_still_set_held(struct owe_still *s, bool held) {
 
 /* Fade the still over the held final video frame. Once fully opaque it stays
  * resident until the shell background has reclaimed the layer. */
-void owe_still_set_fade_in(struct owe_still *s, int ms) {
+void hwe_still_set_fade_in(struct hwe_still *s, int ms) {
     if (s) {
         s->fade_out = false;
         s->fade_in = true;
@@ -670,7 +670,7 @@ void owe_still_set_fade_in(struct owe_still *s, int ms) {
     }
 }
 
-bool owe_still_fade_done(struct owe_still *s) {
+bool hwe_still_fade_done(struct hwe_still *s) {
     struct timespec now;
     if (!s || !s->tex || (!s->fade_out && !s->fade_in) || !s->fade_started) {
         return false;
@@ -682,11 +682,11 @@ bool owe_still_fade_done(struct owe_still *s) {
     return elapsed_ms(&s->loaded_at, &now) >= s->fade_ms;
 }
 
-bool owe_still_fades_out(struct owe_still *s) {
+bool hwe_still_fades_out(struct hwe_still *s) {
     return s && s->fade_out;
 }
 
-bool owe_still_needs_frames(struct owe_still *s) {
+bool hwe_still_needs_frames(struct hwe_still *s) {
     struct timespec now;
     if (!s || !s->tex || s->fade_ms <= 0 || s->held) {
         return false;
@@ -696,6 +696,6 @@ bool owe_still_needs_frames(struct owe_still *s) {
     return elapsed_ms(&s->loaded_at, &now) < s->fade_ms;
 }
 
-bool owe_still_opaque(struct owe_still *s) {
+bool hwe_still_opaque(struct hwe_still *s) {
     return s && s->tex && s->opaque;
 }

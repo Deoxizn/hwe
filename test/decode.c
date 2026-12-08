@@ -4,7 +4,7 @@
 #include <unistd.h>
 #include <poll.h>
 
-#include "owe_spawn.h"
+#include "hwe_spawn.h"
 
 #include "../src/render/still.c"
 
@@ -13,14 +13,14 @@
 static char root[512];
 
 /* Async lifecycle checks stop before GPU upload. */
-void owe_app_request_render(void) {}
-owe_output_t *owe_wayland_outputs(struct owe_wayland *wl) { (void)wl; return NULL; }
-int owe_egl_prepare_output(struct owe_egl *e, owe_output_t *o) { (void)e; (void)o; return 0; }
-int owe_egl_make_current(struct owe_egl *e) { (void)e; return 0; }
-unsigned int owe_egl_tex_from_rgba(struct owe_egl *e, const uint8_t *p, int w, int h) {
+void hwe_app_request_render(void) {}
+hwe_output_t *hwe_wayland_outputs(struct hwe_wayland *wl) { (void)wl; return NULL; }
+int hwe_egl_prepare_output(struct hwe_egl *e, hwe_output_t *o) { (void)e; (void)o; return 0; }
+int hwe_egl_make_current(struct hwe_egl *e) { (void)e; return 0; }
+unsigned int hwe_egl_tex_from_rgba(struct hwe_egl *e, const uint8_t *p, int w, int h) {
     (void)e; (void)p; (void)w; (void)h; return 1;
 }
-void owe_egl_tex_free(struct owe_egl *e, unsigned int tex) { (void)e; (void)tex; }
+void hwe_egl_tex_free(struct hwe_egl *e, unsigned int tex) { (void)e; (void)tex; }
 
 static pthread_mutex_t gate_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t gate_cond = PTHREAD_COND_INITIALIZER;
@@ -37,7 +37,7 @@ static void *held_decode(void *opaque) {
 }
 
 static void test_async_replace(const char *path) {
-    struct owe_still still = {0};
+    struct hwe_still still = {0};
     struct still_job *held = calloc(1, sizeof(*held));
     CHECK(held);
     atomic_init(&held->cancelled, false);
@@ -46,30 +46,30 @@ static void test_async_replace(const char *path) {
     still.job = held;
     /* Joining the worker here deadlocks: the gate opens only after replacing
      * and cancelling, proving these operations never wait for a decoder. */
-    CHECK(owe_still_start(&still, "/obsolete.png", 10, 10) == 0);
-    owe_still_cancel(&still);
+    CHECK(hwe_still_start(&still, "/obsolete.png", 10, 10) == 0);
+    hwe_still_cancel(&still);
     CHECK(!still.queued && atomic_load(&held->cancelled));
-    CHECK(owe_still_start(&still, "/also-obsolete.png", 20, 20) == 0);
-    CHECK(owe_still_start(&still, path, 64, 48) == 0);
+    CHECK(hwe_still_start(&still, "/also-obsolete.png", 20, 20) == 0);
+    CHECK(hwe_still_start(&still, path, 64, 48) == 0);
     pthread_mutex_lock(&gate_mutex);
     gate_open = true;
     pthread_cond_signal(&gate_cond);
     pthread_mutex_unlock(&gate_mutex);
-    struct pollfd fd = {.fd = owe_still_fd(&still), .events = POLLIN};
+    struct pollfd fd = {.fd = hwe_still_fd(&still), .events = POLLIN};
     CHECK(poll(&fd, 1, 5000) == 1);
-    CHECK(owe_still_poll(&still) == 0);
+    CHECK(hwe_still_poll(&still) == 0);
     CHECK(still.job && !still.queued && strcmp(still.job->path, path) == 0);
-    fd.fd = owe_still_fd(&still);
+    fd.fd = hwe_still_fd(&still);
     CHECK(poll(&fd, 1, 5000) == 1);
-    CHECK(owe_still_poll(&still) == 0); /* Keep result until an output exists. */
+    CHECK(hwe_still_poll(&still) == 0); /* Keep result until an output exists. */
     CHECK(still.job && still.job->ready && still.job->rgba);
-    owe_still_cancel(&still); /* A joined result must not be joined twice. */
-    CHECK(!owe_still_busy(&still));
+    hwe_still_cancel(&still); /* A joined result must not be joined twice. */
+    CHECK(!hwe_still_busy(&still));
 }
 
 static int run(char *const argv[]) {
     char log[8192];
-    return owe_spawn_capture(argv[0], argv, log, sizeof(log), 20000);
+    return hwe_spawn_capture(argv[0], argv, log, sizeof(log), 20000);
 }
 
 static void path_for(char *out, size_t size, const char *name) {
@@ -175,9 +175,9 @@ int main(void) {
     char *version[] = {"ffmpeg", "-version", NULL};
     int skipped = 0;
 
-    CHECK(snprintf(root, sizeof(root), "/tmp/owe-decode-XXXXXX") < (int)sizeof(root));
+    CHECK(snprintf(root, sizeof(root), "/tmp/hwe-decode-XXXXXX") < (int)sizeof(root));
     CHECK(mkdtemp(root));
-    CHECK(owe_spawn_capture("ffmpeg", version, log, sizeof(log), 5000) == 0);
+    CHECK(hwe_spawn_capture("ffmpeg", version, log, sizeof(log), 5000) == 0);
 
     CHECK(generate("still.png", "64x48") == 0);
     {
@@ -271,7 +271,7 @@ int main(void) {
 
     {
         char *remove[] = {"rm", "-rf", "--", root, NULL};
-        CHECK(owe_spawn_capture("rm", remove, log, sizeof(log), 5000) == 0);
+        CHECK(hwe_spawn_capture("rm", remove, log, sizeof(log), 5000) == 0);
     }
     printf("still decode checks passed (%d skipped)\n", skipped);
     return 0;

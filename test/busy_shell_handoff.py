@@ -1,9 +1,9 @@
 """A shell call that times out can still run once the busy shell gets to it.
 
 The stub shell below applies every call, but while it is busy it reports
-"not responding" as omarchy-shell does when its IPC timeout expires. An intro
+"not responding" as hexciri-shell does when its IPC timeout expires. An intro
 started over a still then fails its handoff, yet the shell's background has
-been switched off. Once the shell answers again, owed must hand the still back
+been switched off. Once the shell answers again, hwed must hand the still back
 to it instead of leaving the desktop without a background.
 """
 import json
@@ -17,7 +17,7 @@ import time
 
 from daemon import MOCK, call
 
-owed = Path(sys.argv[1]).resolve()
+hwed = Path(sys.argv[1]).resolve()
 
 # While busy, a release still runs late but the calls after it are lost, so
 # only an ask made once the shell answers again brings the still back.
@@ -27,10 +27,10 @@ echo "$*" >>"$XDG_RUNTIME_DIR/shell.log"
 echo '{"cmd":"shell"}' >>"$XDG_RUNTIME_DIR/commands.jsonl"
 busy=0; [[ -e $XDG_RUNTIME_DIR/busy ]] && busy=1
 case "$*" in
-  "background setSuspended true"|"shell setPluginEnabled omarchy.background false") echo off >"$XDG_RUNTIME_DIR/bg-state" ;;
-  "background setSuspended false"|"shell setPluginEnabled omarchy.background true") (( busy )) || echo on >"$XDG_RUNTIME_DIR/bg-state" ;;
+  "background setSuspended true"|"shell setPluginEnabled hexciri.background false") echo off >"$XDG_RUNTIME_DIR/bg-state" ;;
+  "background setSuspended false"|"shell setPluginEnabled hexciri.background true") (( busy )) || echo on >"$XDG_RUNTIME_DIR/bg-state" ;;
 esac
-if (( busy )); then echo 'omarchy-shell is not responding' >&2; exit 1; fi
+if (( busy )); then echo 'hexciri-shell is not responding' >&2; exit 1; fi
 exit 0
 """
 
@@ -53,36 +53,36 @@ def fail(message, root):
     sys.exit(1)
 
 
-with tempfile.TemporaryDirectory(prefix='owe-busy-') as directory:
+with tempfile.TemporaryDirectory(prefix='hwe-busy-') as directory:
     root = Path(directory)
-    shutil.copy2(owed, root / 'owed')
-    (root / 'owe-render').write_text(MOCK)
-    (root / 'owe-render').chmod(0o755)
-    current = root / 'omarchy/current'
+    shutil.copy2(hwed, root / 'hwed')
+    (root / 'hwe-render').write_text(MOCK)
+    (root / 'hwe-render').chmod(0o755)
+    current = root / 'hexciri/current'
     current.mkdir(parents=True)
     for name in ('still.png', 'intro.mp4'):
         (root / name).write_bytes(b'clip')
     (current / 'background').symlink_to(root / 'still.png')
     (root / 'bin').mkdir()
-    (root / 'bin/omarchy-shell').write_text(SHELL)
-    (root / 'bin/omarchy-shell').chmod(0o755)
+    (root / 'bin/hexciri-shell').write_text(SHELL)
+    (root / 'bin/hexciri-shell').chmod(0o755)
     env = os.environ.copy()
     env.update(XDG_RUNTIME_DIR=str(root), XDG_STATE_HOME=str(root), XDG_CONFIG_HOME=str(root), XDG_CACHE_HOME=str(root),
-               DBUS_SYSTEM_BUS_ADDRESS=f'unix:path={root}/no-system-bus', OWE_DRM_DPMS='0',
+               DBUS_SYSTEM_BUS_ADDRESS=f'unix:path={root}/no-system-bus', HWE_DRM_DPMS='0',
                PATH=str(root / 'bin') + ':' + env['PATH'])
     env.pop('HYPRLAND_INSTANCE_SIGNATURE', None)
-    env.pop('OMARCHY_PATH', None)
-    sock = root / 'owe/owed.sock'
+    env.pop('HEXCIRI_PATH', None)
+    sock = root / 'hwe/hwed.sock'
     state = root / 'bg-state'
 
     with (root / 'daemon.log').open('w') as log:
-        process = subprocess.Popen([str(root / 'owed')], env=env, stdout=log, stderr=log)
+        process = subprocess.Popen([str(root / 'hwed')], env=env, stdout=log, stderr=log)
         try:
             if not wait(lambda: sock.exists() and call(sock, 'status').get('engine') == 'shell', 8):
                 fail('the shell takes the still at startup', root)
 
             # A shell busy for a moment, as one still loading at login is, only
-            # delays the intro: owed asks again and the clip plays.
+            # delays the intro: hwed asks again and the clip plays.
             (root / 'busy').touch()
             commands = root / 'commands.jsonl'
             seen = len(commands.read_text().splitlines()) if commands.exists() else 0

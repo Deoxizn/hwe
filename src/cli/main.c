@@ -16,76 +16,76 @@ static const char *socket_override;
 
 static int socket_path(char *path, size_t len, bool renderer) {
     if (!socket_override) {
-        return renderer ? owe_socket_path_render(path, len) : owe_socket_path_daemon(path, len);
+        return renderer ? hwe_socket_path_render(path, len) : hwe_socket_path_daemon(path, len);
     }
-    if (renderer) return owe_socket_path_sibling(socket_override, "render.sock", path, len);
+    if (renderer) return hwe_socket_path_sibling(socket_override, "render.sock", path, len);
     return snprintf(path, len, "%s", socket_override) < (int)len ? 0 : -1;
 }
 
 static int daemon_call(const char *line, int print_reply) {
     char path[PATH_MAX];
-    char reply[OWE_IPC_MAX_LINE];
+    char reply[HWE_IPC_MAX_LINE];
     int fd;
     if (socket_path(path, sizeof(path), false) != 0) {
-        fprintf(stderr, "owe: cannot resolve daemon socket\n");
+        fprintf(stderr, "hwe: cannot resolve daemon socket\n");
         return 1;
     }
-    fd = owe_ipc_connect(path);
+    fd = hwe_ipc_connect(path);
     if (fd < 0) {
-        fprintf(stderr, "owe: daemon not running (no socket at %s)\n", path);
+        fprintf(stderr, "hwe: daemon not running (no socket at %s)\n", path);
         return 1;
     }
-    if (owe_ipc_send_line(fd, line) != 0) {
-        fprintf(stderr, "owe: send failed\n");
+    if (hwe_ipc_send_line(fd, line) != 0) {
+        fprintf(stderr, "hwe: send failed\n");
         close(fd);
         return 1;
     }
     {
-        if (owe_ipc_recv_line_timeout(fd, reply, sizeof(reply), 10000) == 0) {
+        if (hwe_ipc_recv_line_timeout(fd, reply, sizeof(reply), 10000) == 0) {
             close(fd);
             if (print_reply) {
                 printf("%s\n", reply);
             }
-            return owe_json_ok(reply) ? 0 : 1;
+            return hwe_json_ok(reply) ? 0 : 1;
         }
     }
     close(fd);
-    fprintf(stderr, "owe: no reply from daemon\n");
+    fprintf(stderr, "hwe: no reply from daemon\n");
     return 1;
 }
 
 static int render_call(const char *line) {
     char path[PATH_MAX];
-    char reply[OWE_IPC_MAX_LINE];
+    char reply[HWE_IPC_MAX_LINE];
     int fd;
     if (socket_path(path, sizeof(path), true) != 0) {
-        fprintf(stderr, "owe: cannot resolve render socket\n");
+        fprintf(stderr, "hwe: cannot resolve render socket\n");
         return 1;
     }
-    fd = owe_ipc_connect(path);
+    fd = hwe_ipc_connect(path);
     if (fd < 0) {
-        fprintf(stderr, "owe: renderer not running (no socket at %s)\n", path);
+        fprintf(stderr, "hwe: renderer not running (no socket at %s)\n", path);
         return 1;
     }
-    if (owe_ipc_send_line(fd, line) != 0) {
-        fprintf(stderr, "owe: send failed\n");
+    if (hwe_ipc_send_line(fd, line) != 0) {
+        fprintf(stderr, "hwe: send failed\n");
         close(fd);
         return 1;
     }
     {
-        if (owe_ipc_recv_line_timeout(fd, reply, sizeof(reply), 10000) == 0) {
+        if (hwe_ipc_recv_line_timeout(fd, reply, sizeof(reply), 10000) == 0) {
             close(fd);
             printf("%s\n", reply);
-            return owe_json_ok(reply) ? 0 : 1;
+            return hwe_json_ok(reply) ? 0 : 1;
         }
     }
     close(fd);
-    fprintf(stderr, "owe: no reply from renderer\n");
+    fprintf(stderr, "hwe: no reply from renderer\n");
     return 1;
 }
 
 static int reply_line(int fd, char *reply, size_t len, int timeout_ms) {
-    return owe_ipc_recv_line_timeout(fd, reply, len, timeout_ms);
+    return hwe_ipc_recv_line_timeout(fd, reply, len, timeout_ms);
 }
 
 /* Play a one-shot intro video and block until it ends. The intro starts from
@@ -94,24 +94,24 @@ static int reply_line(int fd, char *reply, size_t len, int timeout_ms) {
 static int cmd_intro(const char *path, bool from_still, bool refresh, bool hold, bool print_shown) {
     char sock[PATH_MAX];
     char resolved[PATH_MAX];
-    char reply[OWE_IPC_MAX_LINE];
-    char line[OWE_IPC_MAX_LINE];
+    char reply[HWE_IPC_MAX_LINE];
+    char line[HWE_IPC_MAX_LINE];
     char *quoted;
     int fd;
     if (!realpath(path, resolved)) {
-        fprintf(stderr, "owe: file not found: %s\n", path);
+        fprintf(stderr, "hwe: file not found: %s\n", path);
         return 1;
     }
     if (socket_path(sock, sizeof(sock), false) != 0) {
-        fprintf(stderr, "owe: cannot resolve daemon socket\n");
+        fprintf(stderr, "hwe: cannot resolve daemon socket\n");
         return 1;
     }
-    fd = owe_ipc_connect(sock);
+    fd = hwe_ipc_connect(sock);
     if (fd < 0) {
-        fprintf(stderr, "owe: daemon not running at %s\n", sock);
+        fprintf(stderr, "hwe: daemon not running at %s\n", sock);
         return 1;
     }
-    quoted = owe_json_quote(resolved);
+    quoted = hwe_json_quote(resolved);
     if (!quoted || snprintf(line, sizeof(line), "{\"cmd\":\"intro\",\"path\":%s%s%s%s}", quoted,
                             from_still ? "" : ",\"start\":\"first-frame\"",
                             refresh ? ",\"refresh\":true" : "", hold ? ",\"hold\":true" : "") >= (int)sizeof(line)) {
@@ -120,39 +120,39 @@ static int cmd_intro(const char *path, bool from_still, bool refresh, bool hold,
         return 1;
     }
     free(quoted);
-    if (owe_ipc_send_line(fd, line) != 0 || reply_line(fd, reply, sizeof(reply), 10000) != 0) {
-        fprintf(stderr, "owe: no reply from daemon\n");
+    if (hwe_ipc_send_line(fd, line) != 0 || reply_line(fd, reply, sizeof(reply), 10000) != 0) {
+        fprintf(stderr, "hwe: no reply from daemon\n");
         close(fd);
         return 1;
     }
-    if (!owe_json_ok(reply)) {
-        fprintf(stderr, "owe: intro rejected: %s\n", reply);
+    if (!hwe_json_ok(reply)) {
+        fprintf(stderr, "hwe: intro rejected: %s\n", reply);
         close(fd);
         return 1;
     }
     if (print_shown) {
-        if (owe_ipc_send_line(fd, "{\"cmd\":\"intro-wait-shown\"}") != 0 ||
+        if (hwe_ipc_send_line(fd, "{\"cmd\":\"intro-wait-shown\"}") != 0 ||
             reply_line(fd, reply, sizeof(reply), 30000) != 0) {
-            /* A reply still owed on this connection would be read as the
+            /* A reply still hwed on this connection would be read as the
              * status below, so ask for that on a new one. */
             close(fd);
-            fd = owe_ipc_connect(sock);
+            fd = hwe_ipc_connect(sock);
             if (fd < 0) {
-                fprintf(stderr, "owe: daemon not running at %s\n", sock);
+                fprintf(stderr, "hwe: daemon not running at %s\n", sock);
                 return 1;
             }
-        } else if (owe_json_ok(reply)) {
+        } else if (hwe_json_ok(reply)) {
             printf("shown\n");
             fflush(stdout);
         }
     }
-    int64_t deadline = owe_ipc_now_ms() + 35000;
-    while (owe_ipc_now_ms() < deadline) {
-        int64_t remaining = deadline - owe_ipc_now_ms();
+    int64_t deadline = hwe_ipc_now_ms() + 35000;
+    while (hwe_ipc_now_ms() < deadline) {
+        int64_t remaining = deadline - hwe_ipc_now_ms();
         int timeout = remaining < 5000 ? (int)remaining : 5000;
-        if (owe_ipc_send_line(fd, "{\"cmd\":\"intro-status\"}") != 0 ||
+        if (hwe_ipc_send_line(fd, "{\"cmd\":\"intro-status\"}") != 0 ||
             reply_line(fd, reply, sizeof(reply), timeout) != 0) {
-            fprintf(stderr, "owe: intro status unavailable\n");
+            fprintf(stderr, "hwe: intro status unavailable\n");
             close(fd);
             return 1;
         }
@@ -164,22 +164,22 @@ static int cmd_intro(const char *path, bool from_still, bool refresh, bool hold,
         bool ok = yyjson_equals_str(yyjson_obj_get(root, "result"), "ok");
         yyjson_doc_free(doc);
         if (!valid) {
-            fprintf(stderr, "owe: invalid intro status: %s\n", reply);
+            fprintf(stderr, "hwe: invalid intro status: %s\n", reply);
             close(fd);
             return 1;
         }
         if (finished) {
             if (!ok) {
-                fprintf(stderr, "owe: intro ended early: %s\n", reply);
+                fprintf(stderr, "hwe: intro ended early: %s\n", reply);
             }
             close(fd);
             return ok ? 0 : 1;
         }
         usleep(200000);
     }
-    owe_ipc_send_line(fd, "{\"cmd\":\"intro-stop\"}");
+    hwe_ipc_send_line(fd, "{\"cmd\":\"intro-stop\"}");
     close(fd);
-    fprintf(stderr, "owe: intro timed out\n");
+    fprintf(stderr, "hwe: intro timed out\n");
     return 1;
 }
 
@@ -190,8 +190,7 @@ static void usage(const char *argv0) {
             "  --version               Show the version\n"
             "\n"
             "Background:\n"
-            "  set <path>              Update the Omarchy background symlink\n"
-            "  next                    Cycle to next theme background\n"
+            "  set <path>              Update the Hexciri background symlink\n"
             "  current                 Show current background name\n"
             "  refresh                 Re-read the background symlink now\n"
             "\n"
@@ -222,32 +221,18 @@ static void usage(const char *argv0) {
             argv0);
 }
 
-static int cmd_next(void) {
-    pid_t pid;
-    char *argv[] = { "omarchy-theme-bg-next", NULL };
-    extern char **environ;
-    int status = 0;
-    if (posix_spawnp(&pid, "omarchy-theme-bg-next", NULL, NULL, argv, environ) != 0) {
-        fprintf(stderr, "owe: omarchy-theme-bg-next failed\n");
-        return 1;
-    }
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
-}
-
 static int cmd_current(void) {
     char link[PATH_MAX];
     char target[PATH_MAX];
     ssize_t n;
     const char *base;
-    if (owe_omarchy_background_link(link, sizeof(link)) != 0) {
-        fprintf(stderr, "owe: cannot resolve background link\n");
+    if (hwe_hexciri_background_link(link, sizeof(link)) != 0) {
+        fprintf(stderr, "hwe: cannot resolve background link\n");
         return 1;
     }
     n = readlink(link, target, sizeof(target) - 1);
     if (n < 0) {
-        fprintf(stderr, "owe: no current background\n");
+        fprintf(stderr, "hwe: no current background\n");
         return 1;
     }
     target[n] = '\0';
@@ -257,7 +242,7 @@ static int cmd_current(void) {
 }
 
 int main(int argc, char **argv) {
-    char line[OWE_IPC_MAX_LINE];
+    char line[HWE_IPC_MAX_LINE];
     const char *cmd;
     const char *program = argv[0];
     while (argc > 1 && strcmp(argv[1], "--socket") == 0) {
@@ -275,7 +260,7 @@ int main(int argc, char **argv) {
     }
     cmd = argv[1];
     if (strcmp(cmd, "--version") == 0) {
-        printf("owe %s\n", OWE_VERSION);
+        printf("hwe %s\n", HWE_VERSION);
         return 0;
     }
     if (strcmp(cmd, "status") == 0) {
@@ -290,22 +275,19 @@ int main(int argc, char **argv) {
     if (strcmp(cmd, "set") == 0) {
         char abs[PATH_MAX];
         if (argc < 3) {
-            fprintf(stderr, "owe set <path>\n");
+            fprintf(stderr, "hwe set <path>\n");
             return 1;
         }
         if (!realpath(argv[2], abs)) {
-            fprintf(stderr, "owe: file not found: %s\n", argv[2]);
+            fprintf(stderr, "hwe: file not found: %s\n", argv[2]);
             return 1;
         }
-        char *quoted = owe_json_quote(abs);
+        char *quoted = hwe_json_quote(abs);
         if (!quoted) return 1;
         int n = snprintf(line, sizeof(line), "{\"cmd\":\"set\",\"path\":%s}", quoted);
         free(quoted);
         if (n >= (int)sizeof(line)) return 1;
         return daemon_call(line, 1);
-    }
-    if (strcmp(cmd, "next") == 0) {
-        return cmd_next();
     }
     if (strcmp(cmd, "current") == 0) {
         return cmd_current();
@@ -320,10 +302,10 @@ int main(int argc, char **argv) {
         char resolved[PATH_MAX];
         char *quoted;
         if (argc != 3 || !realpath(argv[2], resolved)) {
-            fprintf(stderr, "owe intro-prepare <video>\n");
+            fprintf(stderr, "hwe intro-prepare <video>\n");
             return 1;
         }
-        quoted = owe_json_quote(resolved);
+        quoted = hwe_json_quote(resolved);
         if (!quoted) return 1;
         snprintf(line, sizeof(line), "{\"cmd\":\"intro-prepare\",\"path\":%s}", quoted);
         free(quoted);
@@ -364,7 +346,7 @@ int main(int argc, char **argv) {
             path_arg++;
         }
         if (argc != path_arg + 1) {
-            fprintf(stderr, "owe intro [--start still|first-frame] [--refresh] [--hold] [--print-shown] <video>\n");
+            fprintf(stderr, "hwe intro [--start still|first-frame] [--refresh] [--hold] [--print-shown] <video>\n");
             return 1;
         }
         return cmd_intro(argv[path_arg], from_still, refresh, hold, print_shown);
@@ -374,7 +356,7 @@ int main(int argc, char **argv) {
     }
     if (strcmp(cmd, "always-animate") == 0) {
         if (argc < 3) {
-            fprintf(stderr, "owe always-animate on|off\n");
+            fprintf(stderr, "hwe always-animate on|off\n");
             return 1;
         }
         if (strcmp(argv[2], "on") == 0) {
@@ -383,7 +365,7 @@ int main(int argc, char **argv) {
         if (strcmp(argv[2], "off") == 0) {
             return daemon_call("{\"cmd\":\"always-animate\",\"value\":false}", 1);
         }
-        fprintf(stderr, "owe always-animate on|off\n");
+        fprintf(stderr, "hwe always-animate on|off\n");
         return 1;
     }
     if (strcmp(cmd, "reload-config") == 0) {
@@ -399,12 +381,12 @@ int main(int argc, char **argv) {
         for (i = 2; i < argc; i++) {
             off += snprintf(line + off, sizeof(line) - off, "%s%s", i > 2 ? " " : "", argv[i]);
             if (off >= sizeof(line) - 1) {
-                fprintf(stderr, "owe: Request exceeds the IPC limit\n");
+                fprintf(stderr, "hwe: Request exceeds the IPC limit\n");
                 return 1;
             }
         }
         if (off == 0) {
-            fprintf(stderr, "owe render <json>\n");
+            fprintf(stderr, "hwe render <json>\n");
             return 1;
         }
         return render_call(line);
@@ -416,12 +398,12 @@ int main(int argc, char **argv) {
         for (i = 2; i < argc; i++) {
             off += snprintf(line + off, sizeof(line) - off, "%s%s", i > 2 ? " " : "", argv[i]);
             if (off >= sizeof(line) - 1) {
-                fprintf(stderr, "owe: Request exceeds the IPC limit\n");
+                fprintf(stderr, "hwe: Request exceeds the IPC limit\n");
                 return 1;
             }
         }
         if (off == 0) {
-            fprintf(stderr, "owe raw <json>\n");
+            fprintf(stderr, "hwe raw <json>\n");
             return 1;
         }
         return daemon_call(line, 1);

@@ -17,15 +17,15 @@
 #include <unistd.h>
 
 #include "log.h"
-#include "owe_spawn.h"
+#include "hwe_spawn.h"
 #include "xdg.h"
 
-struct owed_async_job {
+struct hwed_async_job {
     pthread_t thread;
     int event_fd;
     bool joined;
     atomic_bool cancel;
-    struct owed_async_result result;
+    struct hwed_async_result result;
     char input[PATH_MAX];
     int is_gif;
     int fps;
@@ -43,14 +43,14 @@ static uint64_t fnv1a(const char *s) {
     return h;
 }
 
-bool owed_transcode_file_ready(const char *path) {
+bool hwed_transcode_file_ready(const char *path) {
     struct stat st;
     return path && stat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
 }
 
 static atomic_int g_cache_max_mb = 512;
 
-void owed_transcode_set_cache_limit(int max_mb) {
+void hwed_transcode_set_cache_limit(int max_mb) {
     atomic_store(&g_cache_max_mb, max_mb);
 }
 
@@ -83,7 +83,7 @@ static void prune_cache(const char *keep, const char *input) {
     if (max_mb <= 0) {
         return;
     }
-    if (owe_transcode_cache_dir(dir, sizeof(dir)) != 0) {
+    if (hwe_transcode_cache_dir(dir, sizeof(dir)) != 0) {
         return;
     }
     handle = opendir(dir);
@@ -130,22 +130,22 @@ static void prune_cache(const char *keep, const char *input) {
                 (input && strcmp(files[i].path, input) == 0)) continue;
             if (unlink(files[i].path) == 0) {
                 total -= files[i].size;
-                OWE_INFO("cache pruned %s", files[i].path);
+                HWE_INFO("cache pruned %s", files[i].path);
             }
         }
     }
     free(files);
 }
 
-void owed_transcode_prune_cache(void) {
+void hwed_transcode_prune_cache(void) {
     prune_cache(NULL, NULL);
 }
 
 /* Conversion jobs time out after five minutes. A day's grace also avoids
  * interfering with an FFmpeg child left running by a just-killed daemon. */
-void owed_transcode_cleanup_cache(void) {
+void hwed_transcode_cleanup_cache(void) {
     char path[PATH_MAX];
-    if (owe_transcode_cache_dir(path, sizeof(path)) != 0) return;
+    if (hwe_transcode_cache_dir(path, sizeof(path)) != 0) return;
     DIR *dir = opendir(path);
     if (!dir) return;
     time_t now = time(NULL);
@@ -156,7 +156,7 @@ void owed_transcode_cleanup_cache(void) {
             fstatat(dirfd(dir), entry->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0 ||
             !S_ISREG(st.st_mode) || now < st.st_mtime || now - st.st_mtime < 86400) continue;
         if (unlinkat(dirfd(dir), entry->d_name, 0) == 0)
-            OWE_INFO("removed abandoned conversion %s", entry->d_name);
+            HWE_INFO("removed abandoned conversion %s", entry->d_name);
     }
     closedir(dir);
 }
@@ -166,10 +166,10 @@ static int gif_cache_path(const char *gif_path, int fps, int crf, int max_w, int
     char dir[PATH_MAX];
     char key[PATH_MAX + 256];
     struct stat st;
-    if (owe_transcode_cache_dir(dir, sizeof(dir)) != 0) {
+    if (hwe_transcode_cache_dir(dir, sizeof(dir)) != 0) {
         return -1;
     }
-    if (owe_mkdir_p(dir) != 0) {
+    if (hwe_mkdir_p(dir) != 0) {
         return -1;
     }
     if (stat(gif_path, &st) != 0) {
@@ -185,10 +185,10 @@ static int poster_cache_path(const char *video_path, char *out, unsigned long ou
     char dir[PATH_MAX];
     char key[PATH_MAX + 256];
     struct stat st;
-    if (owe_transcode_cache_dir(dir, sizeof(dir)) != 0) {
+    if (hwe_transcode_cache_dir(dir, sizeof(dir)) != 0) {
         return -1;
     }
-    if (owe_mkdir_p(dir) != 0) {
+    if (hwe_mkdir_p(dir) != 0) {
         return -1;
     }
     if (stat(video_path, &st) != 0) {
@@ -208,16 +208,16 @@ static int temp_output(const char *target, const char *suffix, char *tmp, size_t
     return 0;
 }
 
-int owed_transcode_gif_path(const char *gif_path, int fps, int crf, int max_w, int max_h,
+int hwed_transcode_gif_path(const char *gif_path, int fps, int crf, int max_w, int max_h,
                             char *out_mp4, unsigned long out_len) {
     return gif_cache_path(gif_path, fps, crf, max_w, max_h, out_mp4, out_len);
 }
 
-int owed_transcode_poster_path(const char *video_path, char *out_png, unsigned long out_len) {
+int hwed_transcode_poster_path(const char *video_path, char *out_png, unsigned long out_len) {
     return poster_cache_path(video_path, out_png, out_len);
 }
 
-static int run_gif(const owed_async_job_t *job, char *out, unsigned long out_len) {
+static int run_gif(const hwed_async_job_t *job, char *out, unsigned long out_len) {
     char cached[PATH_MAX];
     char tmp[PATH_MAX + 32];
     char vf[256];
@@ -230,7 +230,7 @@ static int run_gif(const owed_async_job_t *job, char *out, unsigned long out_len
                        sizeof(cached)) != 0) {
         return -1;
     }
-    if (owed_transcode_file_ready(cached)) {
+    if (hwed_transcode_file_ready(cached)) {
         snprintf(out, out_len, "%s", cached);
         return 0;
     }
@@ -272,26 +272,26 @@ static int run_gif(const owed_async_job_t *job, char *out, unsigned long out_len
     if (temp_output(cached, ".mp4", tmp, sizeof(tmp)) != 0) return -1;
     argv[ai++] = tmp;
     argv[ai] = NULL;
-    OWE_INFO("transcoding gif %s -> %s", job->input, cached);
+    HWE_INFO("transcoding gif %s -> %s", job->input, cached);
     {
         char log[4096];
-        if (owe_spawn_capture_cancel("ffmpeg", argv, log, sizeof(log), 300000, &job->cancel) != 0) {
-            OWE_ERROR("ffmpeg gif failed: %s", log);
+        if (hwe_spawn_capture_cancel("ffmpeg", argv, log, sizeof(log), 300000, &job->cancel) != 0) {
+            HWE_ERROR("ffmpeg gif failed: %s", log);
             unlink(tmp);
             return -1;
         }
     }
-    if (atomic_load(&job->cancel) || !owed_transcode_file_ready(tmp) || rename(tmp, cached) != 0) {
+    if (atomic_load(&job->cancel) || !hwed_transcode_file_ready(tmp) || rename(tmp, cached) != 0) {
         unlink(tmp);
         return -1;
     }
     snprintf(out, out_len, "%s", cached);
-    OWE_INFO("gif cached %s", cached);
+    HWE_INFO("gif cached %s", cached);
     prune_cache(cached, job->input);
     return 0;
 }
 
-static int run_poster(const owed_async_job_t *job, char *out, unsigned long out_len) {
+static int run_poster(const hwed_async_job_t *job, char *out, unsigned long out_len) {
     char poster[PATH_MAX];
     char tmp[PATH_MAX + 32];
     char *argv[24];
@@ -299,7 +299,7 @@ static int run_poster(const owed_async_job_t *job, char *out, unsigned long out_
     if (poster_cache_path(job->input, poster, sizeof(poster)) != 0) {
         return -1;
     }
-    if (owed_transcode_file_ready(poster)) {
+    if (hwed_transcode_file_ready(poster)) {
         snprintf(out, out_len, "%s", poster);
         return 0;
     }
@@ -322,13 +322,13 @@ static int run_poster(const owed_async_job_t *job, char *out, unsigned long out_
     argv[ai] = NULL;
     {
         char log[4096];
-        if (owe_spawn_capture_cancel("ffmpeg", argv, log, sizeof(log), 120000, &job->cancel) != 0) {
-            OWE_ERROR("poster extract failed: %s", log);
+        if (hwe_spawn_capture_cancel("ffmpeg", argv, log, sizeof(log), 120000, &job->cancel) != 0) {
+            HWE_ERROR("poster extract failed: %s", log);
             unlink(tmp);
             return -1;
         }
     }
-    if (atomic_load(&job->cancel) || !owed_transcode_file_ready(tmp) || rename(tmp, poster) != 0) {
+    if (atomic_load(&job->cancel) || !hwed_transcode_file_ready(tmp) || rename(tmp, poster) != 0) {
         unlink(tmp);
         return -1;
     }
@@ -337,9 +337,9 @@ static int run_poster(const owed_async_job_t *job, char *out, unsigned long out_
     return 0;
 }
 
-int owed_transcode_gif(const char *gif_path, int fps, int crf, int max_w, int max_h,
+int hwed_transcode_gif(const char *gif_path, int fps, int crf, int max_w, int max_h,
                        char *out_mp4, unsigned long out_len) {
-    owed_async_job_t job;
+    hwed_async_job_t job;
     memset(&job, 0, sizeof(job));
     atomic_init(&job.cancel, false);
     job.is_gif = 1;
@@ -351,8 +351,8 @@ int owed_transcode_gif(const char *gif_path, int fps, int crf, int max_w, int ma
     return run_gif(&job, out_mp4, out_len);
 }
 
-int owed_transcode_poster(const char *video_path, char *out_png, unsigned long out_len) {
-    owed_async_job_t job;
+int hwed_transcode_poster(const char *video_path, char *out_png, unsigned long out_len) {
+    hwed_async_job_t job;
     memset(&job, 0, sizeof(job));
     atomic_init(&job.cancel, false);
     snprintf(job.input, sizeof(job.input), "%s", video_path);
@@ -360,7 +360,7 @@ int owed_transcode_poster(const char *video_path, char *out_png, unsigned long o
 }
 
 static void *job_main(void *arg) {
-    owed_async_job_t *job = arg;
+    hwed_async_job_t *job = arg;
     if (job->is_gif) {
         job->result.ok = run_gif(job, job->result.out, sizeof(job->result.out)) == 0;
     } else {
@@ -371,8 +371,8 @@ static void *job_main(void *arg) {
     return NULL;
 }
 
-owed_async_job_t *owed_async_gif(const char *gif_path, int fps, int crf, int max_w, int max_h) {
-    owed_async_job_t *job = calloc(1, sizeof(*job));
+hwed_async_job_t *hwed_async_gif(const char *gif_path, int fps, int crf, int max_w, int max_h) {
+    hwed_async_job_t *job = calloc(1, sizeof(*job));
     if (!job) {
         return NULL;
     }
@@ -396,8 +396,8 @@ owed_async_job_t *owed_async_gif(const char *gif_path, int fps, int crf, int max
     return job;
 }
 
-owed_async_job_t *owed_async_poster(const char *video_path) {
-    owed_async_job_t *job = calloc(1, sizeof(*job));
+hwed_async_job_t *hwed_async_poster(const char *video_path) {
+    hwed_async_job_t *job = calloc(1, sizeof(*job));
     if (!job) {
         return NULL;
     }
@@ -417,15 +417,15 @@ owed_async_job_t *owed_async_poster(const char *video_path) {
     return job;
 }
 
-int owed_async_job_fd(owed_async_job_t *job) {
+int hwed_async_job_fd(hwed_async_job_t *job) {
     return job ? job->event_fd : -1;
 }
 
-const char *owed_async_job_input(owed_async_job_t *job) {
+const char *hwed_async_job_input(hwed_async_job_t *job) {
     return job ? job->input : "";
 }
 
-int owed_async_job_finish(owed_async_job_t *job, struct owed_async_result *result) {
+int hwed_async_job_finish(hwed_async_job_t *job, struct hwed_async_result *result) {
     uint64_t done;
     if (!job || !result) {
         return -1;
@@ -437,7 +437,7 @@ int owed_async_job_finish(owed_async_job_t *job, struct owed_async_result *resul
     return 0;
 }
 
-void owed_async_job_free(owed_async_job_t *job) {
+void hwed_async_job_free(hwed_async_job_t *job) {
     if (!job) {
         return;
     }

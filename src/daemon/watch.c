@@ -13,18 +13,18 @@
 #include "xdg.h"
 #include "strutil.h"
 
-int owed_watch_set_current(const char *path) {
+int hwed_watch_set_current(const char *path) {
     char resolved[PATH_MAX], link[PATH_MAX], tmp[PATH_MAX + 32];
     struct stat st;
     int attempt;
     if (!path || !realpath(path, resolved) || stat(resolved, &st) != 0 ||
         !S_ISREG(st.st_mode) || access(resolved, R_OK) != 0 ||
-        owe_kind_from_path(resolved) == OWE_KIND_UNKNOWN) return -1;
-    if (owe_omarchy_background_link(link, sizeof(link)) != 0) return -1;
+        hwe_kind_from_path(resolved) == HWE_KIND_UNKNOWN) return -1;
+    if (hwe_hexciri_background_link(link, sizeof(link)) != 0) return -1;
     /* Create the symlink at a unique name first, then rename it over the
      * link. A file created in between is never published. */
     for (attempt = 0; attempt < 16; attempt++) {
-        snprintf(tmp, sizeof(tmp), "%s.owe-%d-%d", link, (int)getpid(), attempt);
+        snprintf(tmp, sizeof(tmp), "%s.hwe-%d-%d", link, (int)getpid(), attempt);
         if (symlink(resolved, tmp) == 0) {
             break;
         }
@@ -42,14 +42,14 @@ int owed_watch_set_current(const char *path) {
     return 0;
 }
 
-struct owed_watch {
+struct hwed_watch {
     int fd;
     int wd;
     char dir[PATH_MAX];
     char link[PATH_MAX];
 };
 
-int owed_watch_resolve_current(char *buf, unsigned long len) {
+int hwed_watch_resolve_current(char *buf, unsigned long len) {
     char link[PATH_MAX];
     char raw[PATH_MAX];
     char resolved[PATH_MAX];
@@ -57,7 +57,7 @@ int owed_watch_resolve_current(char *buf, unsigned long len) {
     if (!buf || len < 2) {
         return -1;
     }
-    if (owe_omarchy_background_link(link, sizeof(link)) != 0) {
+    if (hwe_hexciri_background_link(link, sizeof(link)) != 0) {
         return -1;
     }
     n = readlink(link, raw, sizeof(raw) - 1);
@@ -70,13 +70,13 @@ int owed_watch_resolve_current(char *buf, unsigned long len) {
     return snprintf(buf, len, "%s", resolved) < (int)len ? 0 : -1;
 }
 
-struct owed_watch *owed_watch_new(void) {
-    struct owed_watch *w = calloc(1, sizeof(*w));
+struct hwed_watch *hwed_watch_new(void) {
+    struct hwed_watch *w = calloc(1, sizeof(*w));
     char *slash;
     if (!w) {
         return NULL;
     }
-    if (owe_omarchy_background_link(w->link, sizeof(w->link)) != 0) {
+    if (hwe_hexciri_background_link(w->link, sizeof(w->link)) != 0) {
         free(w);
         return NULL;
     }
@@ -87,26 +87,26 @@ struct owed_watch *owed_watch_new(void) {
         return NULL;
     }
     *slash = '\0';
-    owe_mkdir_p(w->dir);
+    hwe_mkdir_p(w->dir);
     w->fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
     if (w->fd < 0) {
-        OWE_ERROR("inotify_init1 failed: %s", strerror(errno));
+        HWE_ERROR("inotify_init1 failed: %s", strerror(errno));
         free(w);
         return NULL;
     }
     w->wd = inotify_add_watch(w->fd, w->dir, IN_CREATE | IN_DELETE | IN_MOVED_TO | IN_MOVED_FROM |
                                                    IN_ATTRIB | IN_CLOSE_WRITE | IN_DONT_FOLLOW);
     if (w->wd < 0) {
-        OWE_ERROR("inotify watch failed on %s: %s", w->dir, strerror(errno));
+        HWE_ERROR("inotify watch failed on %s: %s", w->dir, strerror(errno));
         close(w->fd);
         free(w);
         return NULL;
     }
-    OWE_INFO("watching %s", w->dir);
+    HWE_INFO("watching %s", w->dir);
     return w;
 }
 
-void owed_watch_free(struct owed_watch *w) {
+void hwed_watch_free(struct hwed_watch *w) {
     if (!w) {
         return;
     }
@@ -119,11 +119,11 @@ void owed_watch_free(struct owed_watch *w) {
     free(w);
 }
 
-int owed_watch_fd(struct owed_watch *w) {
+int hwed_watch_fd(struct hwed_watch *w) {
     return w ? w->fd : -1;
 }
 
-int owed_watch_poll(struct owed_watch *w) {
+int hwed_watch_poll(struct hwed_watch *w) {
     char buf[4096] __attribute__((aligned(8)));
     ssize_t n;
     int changed = 0;
@@ -159,14 +159,14 @@ int owed_watch_poll(struct owed_watch *w) {
     }
     if (changed) {
         char resolved[PATH_MAX];
-        owed_app_t *app = owed_app_get();
-        if (owed_watch_resolve_current(resolved, sizeof(resolved)) == 0) {
+        hwed_app_t *app = hwed_app_get();
+        if (hwed_watch_resolve_current(resolved, sizeof(resolved)) == 0) {
             if (!app || strcmp(resolved, app->source_path) != 0) {
-                OWE_INFO("background symlink now points at %s", resolved);
-                owed_app_on_background_changed(resolved);
+                HWE_INFO("background symlink now points at %s", resolved);
+                hwed_app_on_background_changed(resolved);
             }
         } else {
-            OWE_WARN("background symlink unreadable");
+            HWE_WARN("background symlink unreadable");
         }
     }
     return changed;

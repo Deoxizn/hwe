@@ -19,12 +19,12 @@ class Benchmark:
         self.seconds = seconds
         self.runs = runs
         runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
-        self.runtime = runtime / "owe"
+        self.runtime = runtime / "hwe"
         self.initial = None
         self.changed_background = False
 
     def request(self, command, renderer=False, **fields):
-        path = self.runtime / ("render.sock" if renderer else "owed.sock")
+        path = self.runtime / ("render.sock" if renderer else "hwed.sock")
         with socket.socket(socket.AF_UNIX) as peer:
             peer.settimeout(10)
             peer.connect(str(path))
@@ -184,12 +184,12 @@ def main():
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
-    seconds = float(os.environ.get("OWE_BENCH_SECONDS", "5"))
-    runs = int(os.environ.get("OWE_BENCH_RUNS", "3"))
+    seconds = float(os.environ.get("HWE_BENCH_SECONDS", "5"))
+    runs = int(os.environ.get("HWE_BENCH_RUNS", "3"))
     if not math.isfinite(seconds) or seconds <= 0 or runs <= 0:
         raise ValueError("benchmark duration and run count must be positive")
     output = sys.argv[1] if len(sys.argv) > 1 else f"bench/results-{int(time.time())}"
-    Benchmark(output, seconds, runs).run(os.environ.get("OWE_BENCH_STILL"))
+    Benchmark(output, seconds, runs).run(os.environ.get("HWE_BENCH_STILL"))
 
 
 if __name__ == "__main__":

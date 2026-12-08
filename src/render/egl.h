@@ -2,29 +2,29 @@
 
 #include <stdint.h>
 
-struct owe_egl;
-struct owe_wayland;
-struct owe_output;
+struct hwe_egl;
+struct hwe_wayland;
+struct hwe_output;
 
-struct owe_egl *owe_egl_new(struct owe_wayland *wl);
-void owe_egl_free(struct owe_egl *egl);
-int owe_egl_make_current(struct owe_egl *egl);
+struct hwe_egl *hwe_egl_new(struct hwe_wayland *wl);
+void hwe_egl_free(struct hwe_egl *egl);
+int hwe_egl_make_current(struct hwe_egl *egl);
 
-void *owe_egl_display(struct owe_egl *egl);
-void *owe_egl_context(struct owe_egl *egl);
-void *owe_egl_config(struct owe_egl *egl);
+void *hwe_egl_display(struct hwe_egl *egl);
+void *hwe_egl_context(struct hwe_egl *egl);
+void *hwe_egl_config(struct hwe_egl *egl);
 
-void *owe_egl_create_window_surface(struct owe_egl *egl, void *egl_window);
-void owe_egl_destroy_output(struct owe_egl *egl, struct owe_output *out);
+void *hwe_egl_create_window_surface(struct hwe_egl *egl, void *egl_window);
+void hwe_egl_destroy_output(struct hwe_egl *egl, struct hwe_output *out);
 
-int owe_egl_prepare_output(struct owe_egl *egl, struct owe_output *out);
-int owe_egl_swap_output(struct owe_egl *egl, struct owe_output *out);
-void owe_egl_clear_output(struct owe_egl *egl, struct owe_output *out, float r, float g, float b,
+int hwe_egl_prepare_output(struct hwe_egl *egl, struct hwe_output *out);
+int hwe_egl_swap_output(struct hwe_egl *egl, struct hwe_output *out);
+void hwe_egl_clear_output(struct hwe_egl *egl, struct hwe_output *out, float r, float g, float b,
                           float a);
 
-unsigned int owe_egl_tex_from_rgba(struct owe_egl *egl, const uint8_t *rgba, int w, int h);
-void owe_egl_tex_free(struct owe_egl *egl, unsigned int tex);
-void owe_egl_draw_texture(struct owe_egl *egl, struct owe_output *out, unsigned int tex,
+unsigned int hwe_egl_tex_from_rgba(struct hwe_egl *egl, const uint8_t *rgba, int w, int h);
+void hwe_egl_tex_free(struct hwe_egl *egl, unsigned int tex);
+void hwe_egl_draw_texture(struct hwe_egl *egl, struct hwe_output *out, unsigned int tex,
                           float alpha, int tex_w, int tex_h);
-void owe_egl_draw_texture_overlay(struct owe_egl *egl, struct owe_output *out, unsigned int tex,
+void hwe_egl_draw_texture_overlay(struct hwe_egl *egl, struct hwe_output *out, unsigned int tex,
                                   float alpha, int tex_w, int tex_h);

@@ -3,7 +3,7 @@
 
 #include "lockfeed.h"
 
-class OweLockFeedPlugin : public QQmlExtensionPlugin {
+class HweLockFeedPlugin : public QQmlExtensionPlugin {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QQmlExtensionInterface_iid)
 

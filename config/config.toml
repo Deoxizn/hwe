@@ -1,4 +1,4 @@
-# owe config. Copy to ~/.config/owe/config.toml and run `owe reload-config`.
+# hwe config. Copy to ~/.config/hwe/config.toml and run `hwe reload-config`.
 [pause]
 # Pause video when a fullscreen window shows. On by default.
 fullscreen = true

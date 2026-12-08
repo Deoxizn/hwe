@@ -15,11 +15,11 @@ States sampled:
 - `playing` clears manual pause and enables `always-animate`.
 - `paused` uses manual pause.
 - `policy` sets the idle pause explicitly.
-- `still` runs when `OWE_BENCH_STILL` names an image, and measures the daemon
+- `still` runs when `HWE_BENCH_STILL` names an image, and measures the daemon
   after the renderer has stopped.
 
 Each state is sampled three times for five seconds by default. Set
-`OWE_BENCH_RUNS` and `OWE_BENCH_SECONDS` to change these durations. The summary
+`HWE_BENCH_RUNS` and `HWE_BENCH_SECONDS` to change these durations. The summary
 reports median CPU and maximum sampled RSS. Playback state is verified before,
 during and after each sample; a process restart, media change, failed load or
 advancing paused video aborts the run. Locked sessions require a separate feed

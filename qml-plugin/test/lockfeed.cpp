@@ -127,7 +127,7 @@ private slots:
         const QByteArray runtime = qgetenv("XDG_RUNTIME_DIR");
         qunsetenv("XDG_RUNTIME_DIR");
         LockFeed item;
-        const QString expected = QStringLiteral("/run/user/%1/owe/lock-feed.sock").arg(getuid());
+        const QString expected = QStringLiteral("/run/user/%1/hwe/lock-feed.sock").arg(getuid());
         const QString actual = item.socketPath();
         if (hadRuntime) qputenv("XDG_RUNTIME_DIR", runtime);
         QCOMPARE(actual, expected);

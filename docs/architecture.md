@@ -2,9 +2,9 @@
 
 ## Processes
 
-`owed` owns policy. `owe-render` owns pixels. `owe` owns control.
-`owed` spawns `owe-render` as a child and restarts it on crash.
-`systemd` manages `owed` only. One supervisor keeps recovery in one place.
+`hwed` owns policy. `hwe-render` owns pixels. `hwe` owns control.
+`hwed` spawns `hwe-render` as a child and restarts it on crash.
+`systemd` manages `hwed` only. One supervisor keeps recovery in one place.
 
 ## Renderer
 
@@ -12,7 +12,7 @@ One `mpv_handle` plus one `mpv_render_context` with type
 `MPV_RENDER_API_TYPE_OPENGL` and `MPV_RENDER_PARAM_WL_DISPLAY`.
 One `zwlr_layer_surface_v1` per output on the background layer.
 Full anchor, `exclusive_zone=-1`, empty input region, namespace
-`owe-background`. When the compositor offers `wp_fractional_scale_v1`
+`hwe-background`. When the compositor offers `wp_fractional_scale_v1`
 and `wp_viewporter`, the buffer is sized at the preferred fractional
 scale and the viewport maps it to the logical surface size. A 1.25
 scale output then renders 1.25x pixels, not the 2x that an integer
@@ -23,7 +23,7 @@ sized `width*scale` by `height*scale` and the surface carries
 `libmpv` options are forced in code. User `mpv.conf` never loads.
 `hwdec` defaults to `vaapi,vaapi-copy` on Intel and AMD,
 `nvdec,nvdec-copy` on NVIDIA's proprietary driver, `no` on Nouveau, and
-`auto-safe` otherwise. `OWE_HWDEC` overrides it. owe-render sets
+`auto-safe` otherwise. `HWE_HWDEC` overrides it. hwe-render sets
 `CUDA_DISABLE_PERF_BOOST=1` at startup, before EGL, unless that variable
 is already set. An NVIDIA decode context then does not hold the GPU in P2.
 Other drivers ignore the variable.
@@ -89,7 +89,7 @@ while paused, so the main loop sleeps in `poll`.
 ## One-shot intros
 
 A still background can play one short intro video at login. The shell
-resolves the matching intro, then calls `owe intro <path>`. The daemon
+resolves the matching intro, then calls `hwe intro <path>`. The daemon
 starts the renderer if needed and loads the file with `once`, `mute`, and the
 current still as its transition source. The renderer presents that still before
 the shell releases its layer, then fades it out over the intro. At EOF the renderer
@@ -117,7 +117,7 @@ starts to lift, so the reveal opens on the clip's first frame. A held clip
 that is never asked for plays after 3 seconds. A
 renderer that is already on screen starts the intro from its still instead.
 The intro still fades into the still at EOF.
-Whoever reveals the intro can wait for its first frame instead of polling for it: `intro-wait-shown` is answered once the renderer has swapped a frame of the intro onto the screen, or when the intro ends without one, and `owe intro --print-shown` prints `shown` then.
+Whoever reveals the intro can wait for its first frame instead of polling for it: `intro-wait-shown` is answered once the renderer has swapped a frame of the intro onto the screen, or when the intro ends without one, and `hwe intro --print-shown` prints `shown` then.
 After an intro the daemon returns the engine to the shell. `intro-status`
 reports `running` and the last result, and `intro-stop` cancels.
 The renderer observes `eof-reached` because `keep-open` can retain playback without an `END_FILE` event.
@@ -132,7 +132,7 @@ sits next to `render.sock` and carries a fixed size binary protocol. A
 client gets one `HELLO` with the slot descriptors and their fds over
 `SCM_RIGHTS`, then one `FRAME` per presented frame and one `ACK` per
 consumed frame. Buffers return to the ring when every client acknowledges
-them. `owe pause` and `feed-stop` both end the feed. Each output of the
+them. `hwe pause` and `feed-stop` both end the feed. Each output of the
 lock screen owns a client, so all outputs show the same decode.
 
 The feed sends buffer descriptors to clients that connect before it starts.
@@ -160,12 +160,12 @@ override bypasses the automatic rules, but never manual pause, sleep or DPMS.
 
 ## Daemon
 
-`owed` watches `~/.local/state/omarchy/current/` with `inotify` and
+`hwed` watches `~/.local/state/hexciri/current/` with `inotify` and
 resolves `background` with `readlink -f`. It watches the directory
 because `ln -nsf` swaps the entry atomically.
 
 It owns the engine choice. While a video or GIF plays it starts
-`owe-render` and disables the shell background plugin. A still always
+`hwe-render` and disables the shell background plugin. A still always
 belongs to the shell: it enables the plugin, stops the renderer, and
 keeps only the daemon. The plugin is disabled after the renderer starts, before waiting for its first
 frame: an occluded background surface may never receive a frame callback.
@@ -213,7 +213,7 @@ An explicit media selection clears the handoff retry delay.
 ## IPC
 
 Both sockets use JSON lines. Each command gets one reply line.
-`owed.sock` serves CLI and hook clients. `render.sock` serves the
+`hwed.sock` serves CLI and hook clients. `render.sock` serves the
 daemon and direct debug clients. No broadcast exists. Each reply
 goes to its own requester, including asynchronous replies after a client slot
 is reused. Both servers use the same bounded transport: idle connections and
@@ -224,7 +224,7 @@ An invalid or oversized reply terminates its connection.
 
 ## Shutdown
 
-`owe shutdown` stops the daemon. The daemon stops the renderer child,
+`hwe shutdown` stops the daemon. The daemon stops the renderer child,
 frees the bus, and unlinks its socket. The renderer unlinks its own
 socket on exit.
 The renderer releases media resources and output surfaces before it destroys the EGL context.

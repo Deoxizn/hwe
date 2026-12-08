@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# End-to-end playback check. It starts a headless sway session, the real owed
-# daemon, the real owe-render renderer and the owe CLI, and reads the pixels on
+# End-to-end playback check. It starts a headless sway session, the real hwed
+# daemon, the real hwe-render renderer and the hwe CLI, and reads the pixels on
 # the output with grim. Run it through test/e2e/run.sh.
 #
 # Usage: e2e.py BIN_DIR --api opengl|gles [--gpu] [--hwdec NAME]
@@ -11,7 +11,7 @@
 # --gpu renders on /dev/dri/renderD128 instead of llvmpipe, as in the virtual
 # machine of test/e2e/run-gpu.sh. The check fails if llvmpipe draws the frames.
 #
-# --hwdec NAME sets OWE_HWDEC to an mpv decoder name, such as vaapi. The check
+# --hwdec NAME sets HWE_HWDEC to an mpv decoder name, such as vaapi. The check
 # fails if mpv does not decode both clips with that decoder.
 import argparse
 import json
@@ -32,7 +32,7 @@ ORANGE = (224, 128, 32)
 BLUE = (32, 96, 192)
 TOLERANCE = 24
 # Software rendering under QEMU is slow, so the waits are long.
-TIMEOUT = float(os.environ.get("OWE_E2E_TIMEOUT", "90"))
+TIMEOUT = float(os.environ.get("HWE_E2E_TIMEOUT", "90"))
 GL_FAILURES = ("shader compile failed", "program link failed", "OpenGL render failed",
                "eglMakeCurrent failed", "eglSwapBuffers failed", "eglCreateWindowSurface failed",
                "No provider of")
@@ -135,7 +135,7 @@ def process(pid):
 def renderer_pid(parent):
     for entry in Path("/proc").iterdir():
         if entry.name.isdigit() and (info := process(entry.name)):
-            if info[0] == "owe-render" and info[2] == parent:
+            if info[0] == "hwe-render" and info[2] == parent:
                 return int(entry.name)
     return None
 
@@ -173,38 +173,38 @@ def main():
     bin_dir = args.bin_dir.resolve()
 
     # A cleanup error must not hide the result of the checks.
-    with tempfile.TemporaryDirectory(prefix="owe-e2e-", ignore_cleanup_errors=True) as directory:
+    with tempfile.TemporaryDirectory(prefix="hwe-e2e-", ignore_cleanup_errors=True) as directory:
         root = Path(directory)
         run_dir = root / "run"
         run_dir.mkdir(mode=0o700)
         state = root / "state"
-        (state / "omarchy/current").mkdir(parents=True)
+        (state / "hexciri/current").mkdir(parents=True)
         shim = root / "shim"
         shim.mkdir()
-        # owed hands the background layer to omarchy-shell. The session has none.
-        (shim / "omarchy-shell").write_text("#!/bin/sh\nexit 0\n")
-        (shim / "omarchy-shell").chmod(0o755)
+        # hwed hands the background layer to hexciri-shell. The session has none.
+        (shim / "hexciri-shell").write_text("#!/bin/sh\nexit 0\n")
+        (shim / "hexciri-shell").chmod(0o755)
 
         orange, blue = make_media(root)
-        (state / "omarchy/current/background").symlink_to(orange)
+        (state / "hexciri/current/background").symlink_to(orange)
 
         sway, display = start_sway(root, run_dir, args.gpu)
         env = os.environ.copy()
         env.update(XDG_RUNTIME_DIR=str(run_dir), WAYLAND_DISPLAY=display,
                    XDG_CONFIG_HOME=str(root / "config"), XDG_STATE_HOME=str(state),
                    XDG_CACHE_HOME=str(root / "cache"),
-                   DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={root}/no-system-bus", OWE_DRM_DPMS="0",
+                   DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={root}/no-system-bus", HWE_DRM_DPMS="0",
                    PATH=f"{shim}:{bin_dir}:{env.get('PATH', '')}")
         env.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
         if not args.gpu:
             env["LIBGL_ALWAYS_SOFTWARE"] = "1"
         if args.hwdec:
-            env["OWE_HWDEC"] = args.hwdec
+            env["HWE_HWDEC"] = args.hwdec
         if args.api == "gles":
             env["MESA_GL_VERSION_OVERRIDE"] = "3.1"
-        render_socket = run_dir / "owe/render.sock"
-        daemon_log = root / "owed.log"
-        daemon = subprocess.Popen([str(bin_dir / "owed"), "--verbose"], env=env,
+        render_socket = run_dir / "hwe/render.sock"
+        daemon_log = root / "hwed.log"
+        daemon = subprocess.Popen([str(bin_dir / "hwed"), "--verbose"], env=env,
                                   stdout=daemon_log.open("w"), stderr=subprocess.STDOUT)
         def capture():
             path = root / "capture.ppm"
@@ -214,16 +214,16 @@ def main():
         def status():
             return request(render_socket, {"cmd": "status"})
 
-        def owe(*command):
-            result = subprocess.run([str(bin_dir / "owe"), *command], env=env,
+        def hwe(*command):
+            result = subprocess.run([str(bin_dir / "hwe"), *command], env=env,
                                     capture_output=True, text=True, timeout=30)
-            check(result.returncode == 0, f"owe {' '.join(command)} succeeded", result.stderr)
+            check(result.returncode == 0, f"hwe {' '.join(command)} succeeded", result.stderr)
             return result.stdout
 
         passed = False
         try:
             print(f"machine: {platform.machine()}, api: {args.api}, gpu: {args.gpu}")
-            wait_for(lambda: render_socket.exists(), "owed started owe-render")
+            wait_for(lambda: render_socket.exists(), "hwed started hwe-render")
             playing = wait_for(lambda: (s := status())["has_video"] and s["time_pos"] > 0 and s,
                                "the renderer plays the H.264 clip")
             check(playing["error"] == "", "the renderer reports no playback error", playing["error"])
@@ -246,14 +246,14 @@ def main():
             print(f"presented: {(after['swaps'] - before['swaps']) / elapsed:.1f} frames/s, "
                   f"playback speed: {(after['time_pos'] - before['time_pos']) / elapsed:.2f}x")
 
-            owe("pause")
+            hwe("pause")
             wait_for(lambda: status()["paused"], "the renderer paused")
             time.sleep(1)
             held, held_pos = right_half(capture()), status()["time_pos"]
             time.sleep(1.5)
             check(right_half(capture()) == held, "the output holds the frame while paused")
             check(status()["time_pos"] == held_pos, "the playback position holds while paused")
-            owe("resume")
+            hwe("resume")
             wait_for(lambda: not status()["paused"], "the renderer resumed")
 
             snapshot = root / "snapshot.ppm"
@@ -263,11 +263,11 @@ def main():
             check(near(pixel(frame, frame[0] // 4, frame[1] // 2), ORANGE),
                   "the snapshot has the clip's colors", str(pixel(frame, frame[0] // 4, frame[1] // 2)))
 
-            live = subprocess.run([str(bin_dir / "owe-live-test")], env=env, capture_output=True,
+            live = subprocess.run([str(bin_dir / "hwe-live-test")], env=env, capture_output=True,
                                   text=True, timeout=120)
-            check(live.returncode == 0, "owe-live-test passed", live.stdout + live.stderr)
+            check(live.returncode == 0, "hwe-live-test passed", live.stdout + live.stderr)
 
-            owe("set", str(blue))
+            hwe("set", str(blue))
             wait_for(lambda: status()["path"] == str(blue), "the daemon loaded the HEVC clip")
             wait_for(lambda: near(pixel(capture(), WIDTH // 4, HEIGHT // 2), BLUE),
                      "the output shows the HEVC clip's blue half")
@@ -276,14 +276,14 @@ def main():
             if args.hwdec:
                 check(switched["hwdec"] == args.hwdec, f"mpv decodes the HEVC clip with {args.hwdec}",
                       switched["hwdec"])
-            check(json.loads(owe("status"))["status"] == "ok", "the daemon reports ok")
+            check(json.loads(hwe("status"))["status"] == "ok", "the daemon reports ok")
 
             renderer = renderer_pid(daemon.pid)
-            check(renderer, "owed is the parent of owe-render")
+            check(renderer, "hwed is the parent of hwe-render")
             daemon.send_signal(signal.SIGTERM)
-            check(daemon.wait(timeout=30) == 0, "owed stopped cleanly")
+            check(daemon.wait(timeout=30) == 0, "hwed stopped cleanly")
             wait_for(lambda: (info := process(renderer)) is None or info[1] in "ZX",
-                     "owe-render exited with owed", timeout=15)
+                     "hwe-render exited with hwed", timeout=15)
 
             log = daemon_log.read_text()
             versions = re.findall(r"OpenGL vendor=.* version=(.*)", log)
@@ -293,7 +293,7 @@ def main():
             print(f"OpenGL renderer: {renderers[-1]}")
             if args.gpu:
                 check(not any("llvmpipe" in r for r in renderers), "a GPU driver drew the frames")
-            starts = re.findall(r"owe-render ready after (\d+) ms", log)
+            starts = re.findall(r"hwe-render ready after (\d+) ms", log)
             print(f"renderer start: {', '.join(starts) or 'not logged'} ms, limit 7000 ms")
             if args.api == "gles":
                 check("eglCreateContext OpenGL failed" in log, "desktop OpenGL 3.2 was not available")
@@ -307,7 +307,7 @@ def main():
             passed = True
         finally:
             if daemon.poll() is None:
-                # SIGTERM lets owed stop owe-render, which writes to the
+                # SIGTERM lets hwed stop hwe-render, which writes to the
                 # temporary directory until it exits.
                 leftover = renderer_pid(daemon.pid)
                 daemon.terminate()
@@ -321,7 +321,7 @@ def main():
             sway.terminate()
             sway.wait(timeout=30)
             if not passed:
-                for name in ("owed.log", "sway.log"):
+                for name in ("hwed.log", "sway.log"):
                     print(f"---- {name} ----\n{(root / name).read_text()}", file=sys.stderr)
         print(f"PASS: {args.api} playback on {platform.machine()}")
 

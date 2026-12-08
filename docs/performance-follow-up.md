@@ -9,7 +9,7 @@ Related documents:
 
 - [Performance budgets and benchmark method](benchmarks.md)
 - [Renderer and daemon architecture](architecture.md)
-- [Omarchy integration contracts](theme-contract.md)
+- [Hexciri integration contracts](theme-contract.md)
 
 ## Review fixes, 2026-09-22
 
@@ -100,7 +100,7 @@ The renderer now drains the still decoder at EOF, decodes stills for the cover c
 premultiplies the fade output, runs mpv without its lua scripts and ytdl hook,
 uses `wp_fractional_scale_v1` and `wp_viewporter` when the compositor offers them,
 processes mpv updates once per loop iteration, skips redundant `eglMakeCurrent` calls,
-and accepts `OWE_MPV_OPTIONS` overrides for testing.
+and accepts `HWE_MPV_OPTIONS` overrides for testing.
 
 Measured on AC with the same fixture and a 2880x1800 output:
 
@@ -168,7 +168,7 @@ output at runtime returned the same values, so hotplug and removal work.
 
 `battery_mode` now selects playback on battery: `play`, `pause` to hold the
 current frame, or `poster` to extract a still. `battery_poster = true`
-remains an alias for poster mode. `owe config` reports the mode.
+remains an alias for poster mode. `hwe config` reports the mode.
 
 ### DPMS stall and per-output skip, 2026-09-17
 
@@ -187,19 +187,19 @@ Live checks on eDP-1 with a 4K24 video:
 
 | Check | Result |
 | --- | --- |
-| `owe render-status` during a blank | Replies, `paused=true` |
+| `hwe render-status` during a blank | Replies, `paused=true` |
 | Playback position while paused | Frozen at 3.542 s |
 | Resume on DPMS on | Advances from 6.708 s to 7.708 s |
 | Renderer during a blank | No stall, no blocked swap |
 
 A fullscreen window now stops swapping only on the covered output. With a
 headless second output, a fullscreen window on eDP-1 gave `skipped=eDP-1`
-in `owe render-status` while the policy stayed `visible` and the headless
+in `hwe render-status` while the policy stayed `visible` and the headless
 output kept its frames. Removing the window cleared the skip.
 
 ### Still handoff, 2026-09-18
 
-A still background never runs the renderer. While a still shows, owed
+A still background never runs the renderer. While a still shows, hwed
 enables the shell background plugin, stops the renderer, and keeps only
 the daemon. A video or GIF starts the renderer again.
 
@@ -333,7 +333,7 @@ Reference: `bench/bench.py`.
 Measure battery power or energy directly under controlled conditions.
 Low CPU usage alone does not establish low power consumption.
 
-For the comparison with the Omarchy shell, use the same source, output configuration, and system state.
+For the comparison with the Hexciri shell, use the same source, output configuration, and system state.
 Keep only the tested background renderer active during each comparison sample.
 
 ## Performance follow-up work
@@ -396,7 +396,7 @@ These behaviors can invalidate policy measurements and user expectations.
 - [x] Track idle pause separately from manual pause.
 - [ ] Record effective configuration with each benchmark result.
 
-References: `src/common/config.c:81–121`, `src/daemon/daemon_ipc.c:99–110`, `hooks/owe-idle:15–17`.
+References: `src/common/config.c:81–121`, `src/daemon/daemon_ipc.c:99–110`, `hooks/hwe-idle:15–17`.
 
 ### Measure optimized builds and bound cache growth
 
@@ -411,7 +411,7 @@ GIF and poster caches have no size limit or eviction policy.
 - [x] Add cache size reporting and cleanup controls.
 - [x] Define a cache budget and eviction policy.
 
-References: `packaging/install.sh:23`, [OPR's OWE PKGBUILD](https://github.com/omacom/omarchy-pkgs/blob/master/pkgbuilds/owe/PKGBUILD), `systemd/owed.service:8`, `src/daemon/transcode.c`.
+References: `packaging/install.sh:23`, `systemd/hwed.service:8`, `src/daemon/transcode.c`. (The upstream OWE PKGBUILD reference was dropped: HWE has no package-repository entry.)
 
 ## Verification commands
 
@@ -435,7 +435,7 @@ The live test requires an explicitly started test daemon and a video wallpaper.
 To check live IPC and basic playback in that session, run:
 
 ```bash
-build-release/test/owe-live-test
+build-release/test/hwe-live-test
 ```
 
 These commands do not replace the performance matrix or live renderer lifecycle tests.

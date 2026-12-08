@@ -86,9 +86,9 @@ QByteArray writeMessage(quint32 type, quint32 slot, quint64 seq) {
 QString defaultSocketPath() {
     const QByteArray runtime = qgetenv("XDG_RUNTIME_DIR");
     if (runtime.isEmpty()) {
-        return QStringLiteral("/run/user/%1/owe/lock-feed.sock").arg(getuid());
+        return QStringLiteral("/run/user/%1/hwe/lock-feed.sock").arg(getuid());
     }
-    return QString::fromLocal8Bit(runtime) + QStringLiteral("/owe/lock-feed.sock");
+    return QString::fromLocal8Bit(runtime) + QStringLiteral("/hwe/lock-feed.sock");
 }
 
 } // namespace

@@ -1,5 +1,5 @@
-project('owe', 'c',
-  version : '0.2.21',
+project('hwe', 'c',
+  version : '0.2.21+hwe.1',
   license : 'MIT',
   default_options : [
     'c_std=gnu11',
@@ -81,7 +81,7 @@ common_sources = files(
   'src/common/common_ipc.c',
   'src/common/json.c',
   'src/common/display_state.c',
-  'src/common/owe_spawn.c',
+  'src/common/hwe_spawn.c',
 )
 
 common_inc = include_directories('src/common')

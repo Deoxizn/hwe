@@ -20,7 +20,7 @@
 #include "mpv.h"
 #include "xdg.h"
 
-#define FEED_MAGIC 0x4645574fu /* "OWEF" */
+#define FEED_MAGIC 0x46455748u /* "HWEF" */
 #define FEED_VERSION 1
 #define FEED_MAX_WIDTH 3840
 #define FEED_MAX_HEIGHT 2160
@@ -66,11 +66,11 @@ struct feed_client {
     size_t len;
 };
 
-struct owe_feed {
-    owe_ipc_server_t *srv;
-    struct owe_egl *egl;
-    struct feed_client clients[OWE_FEED_MAX_CLIENTS];
-    struct feed_slot slots[OWE_FEED_SLOTS];
+struct hwe_feed {
+    hwe_ipc_server_t *srv;
+    struct hwe_egl *egl;
+    struct feed_client clients[HWE_FEED_MAX_CLIENTS];
+    struct feed_slot slots[HWE_FEED_SLOTS];
     int width;
     int height;
     int target_width;
@@ -79,7 +79,7 @@ struct owe_feed {
     bool active;
 };
 
-_Static_assert(OWE_FEED_MAX_CLIENTS <= 32, "feed client mask size");
+_Static_assert(HWE_FEED_MAX_CLIENTS <= 32, "feed client mask size");
 _Static_assert(sizeof(struct feed_msg) == 40, "feed message size");
 
 static void slot_reset(struct feed_slot *s) {
@@ -106,9 +106,9 @@ static void slot_reset(struct feed_slot *s) {
 
 static int slot_alloc(struct feed_slot *s, int w, int h) {
     GLenum status;
-    s->fd = memfd_create("owe-lock-feed", MFD_CLOEXEC);
+    s->fd = memfd_create("hwe-lock-feed", MFD_CLOEXEC);
     if (s->fd < 0) {
-        OWE_ERROR("feed memfd failed: %s", strerror(errno));
+        HWE_ERROR("feed memfd failed: %s", strerror(errno));
         return -1;
     }
     s->w = w;
@@ -116,14 +116,14 @@ static int slot_alloc(struct feed_slot *s, int w, int h) {
     s->stride = w * 4;
     s->size = (size_t)s->stride * (size_t)h;
     if (ftruncate(s->fd, (off_t)s->size) != 0) {
-        OWE_ERROR("feed ftruncate failed: %s", strerror(errno));
+        HWE_ERROR("feed ftruncate failed: %s", strerror(errno));
         slot_reset(s);
         return -1;
     }
     s->map = mmap(NULL, s->size, PROT_READ | PROT_WRITE, MAP_SHARED, s->fd, 0);
     if (s->map == MAP_FAILED) {
         s->map = NULL;
-        OWE_ERROR("feed mmap failed: %s", strerror(errno));
+        HWE_ERROR("feed mmap failed: %s", strerror(errno));
         slot_reset(s);
         return -1;
     }
@@ -139,7 +139,7 @@ static int slot_alloc(struct feed_slot *s, int w, int h) {
     status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (status != GL_FRAMEBUFFER_COMPLETE) {
-        OWE_ERROR("feed framebuffer incomplete: 0x%x", (unsigned)status);
+        HWE_ERROR("feed framebuffer incomplete: 0x%x", (unsigned)status);
         slot_reset(s);
         return -1;
     }
@@ -151,7 +151,7 @@ static int send_msg(int fd, const struct feed_msg *msg, const int *fds, int nfds
     struct msghdr hdr;
     union {
         struct cmsghdr align;
-        char bytes[CMSG_SPACE(sizeof(int) * OWE_FEED_SLOTS)];
+        char bytes[CMSG_SPACE(sizeof(int) * HWE_FEED_SLOTS)];
     } control = {0};
     ssize_t n;
     iov.iov_base = (void *)msg;
@@ -173,10 +173,10 @@ static int send_msg(int fd, const struct feed_msg *msg, const int *fds, int nfds
     return n == (ssize_t)sizeof(*msg) ? 0 : -1;
 }
 
-static int mapped_count(struct owe_feed *f) {
+static int mapped_count(struct hwe_feed *f) {
     int i;
     int count = 0;
-    for (i = 0; i < OWE_FEED_MAX_CLIENTS; i++) {
+    for (i = 0; i < HWE_FEED_MAX_CLIENTS; i++) {
         if (f->clients[i].fd >= 0 && f->clients[i].mapped) {
             count++;
         }
@@ -184,10 +184,10 @@ static int mapped_count(struct owe_feed *f) {
     return count;
 }
 
-static int client_count(struct owe_feed *f) {
+static int client_count(struct hwe_feed *f) {
     int i;
     int count = 0;
-    for (i = 0; i < OWE_FEED_MAX_CLIENTS; i++) {
+    for (i = 0; i < HWE_FEED_MAX_CLIENTS; i++) {
         if (f->clients[i].fd >= 0) {
             count++;
         }
@@ -195,13 +195,13 @@ static int client_count(struct owe_feed *f) {
     return count;
 }
 
-static void client_remove(struct owe_feed *f, int idx) {
+static void client_remove(struct hwe_feed *f, int idx) {
     struct feed_client *c = &f->clients[idx];
     int i;
     if (c->fd < 0) {
         return;
     }
-    for (i = 0; i < OWE_FEED_SLOTS; i++) {
+    for (i = 0; i < HWE_FEED_SLOTS; i++) {
         f->slots[i].pending &= ~(UINT32_C(1) << idx);
     }
     close(c->fd);
@@ -210,41 +210,41 @@ static void client_remove(struct owe_feed *f, int idx) {
     c->len = 0;
 }
 
-static void send_hello(struct owe_feed *f, struct feed_client *c) {
+static void send_hello(struct hwe_feed *f, struct feed_client *c) {
     struct feed_msg hello;
-    int fds[OWE_FEED_SLOTS];
+    int fds[HWE_FEED_SLOTS];
     int i;
-    for (i = 0; i < OWE_FEED_SLOTS; i++) {
+    for (i = 0; i < HWE_FEED_SLOTS; i++) {
         fds[i] = f->slots[i].fd;
     }
     memset(&hello, 0, sizeof(hello));
     hello.magic = FEED_MAGIC;
     hello.version = FEED_VERSION;
     hello.type = FEED_MSG_HELLO;
-    hello.slot = OWE_FEED_SLOTS;
+    hello.slot = HWE_FEED_SLOTS;
     hello.width = (uint32_t)f->width;
     hello.height = (uint32_t)f->height;
     hello.stride = (uint32_t)(f->width * 4);
     hello.format = FEED_FORMAT_RGBA8888;
-    if (send_msg(c->fd, &hello, fds, OWE_FEED_SLOTS) != 0) {
+    if (send_msg(c->fd, &hello, fds, HWE_FEED_SLOTS) != 0) {
         client_remove(f, (int)(c - f->clients));
         return;
     }
     c->mapped = true;
 }
 
-static int ensure_slots(struct owe_feed *f, int w, int h) {
+static int ensure_slots(struct hwe_feed *f, int w, int h) {
     int i;
     if (f->width == w && f->height == h && f->slots[0].fd >= 0) {
         return 0;
     }
-    for (i = 0; i < OWE_FEED_SLOTS; i++) {
+    for (i = 0; i < HWE_FEED_SLOTS; i++) {
         slot_reset(&f->slots[i]);
     }
     f->width = w;
     f->height = h;
     /* Keep frame sequences unique across buffer changes. Old ACKs can arrive later. */
-    for (i = 0; i < OWE_FEED_SLOTS; i++) {
+    for (i = 0; i < HWE_FEED_SLOTS; i++) {
         if (slot_alloc(&f->slots[i], w, h) != 0) {
             int j;
             for (j = 0; j <= i; j++) {
@@ -255,19 +255,19 @@ static int ensure_slots(struct owe_feed *f, int w, int h) {
             return -1;
         }
     }
-    for (i = 0; i < OWE_FEED_MAX_CLIENTS; i++) {
+    for (i = 0; i < HWE_FEED_MAX_CLIENTS; i++) {
         struct feed_client *c = &f->clients[i];
         if (c->fd >= 0) {
             c->mapped = false;
             send_hello(f, c);
         }
     }
-    OWE_INFO("feed slots %dx%d", w, h);
+    HWE_INFO("feed slots %dx%d", w, h);
     return 0;
 }
 
-struct owe_feed *owe_feed_new(const char *socket_path, struct owe_egl *egl) {
-    struct owe_feed *f;
+struct hwe_feed *hwe_feed_new(const char *socket_path, struct hwe_egl *egl) {
+    struct hwe_feed *f;
     char dir[PATH_MAX];
     char *slash;
     int i;
@@ -278,59 +278,59 @@ struct owe_feed *owe_feed_new(const char *socket_path, struct owe_egl *egl) {
     slash = strrchr(dir, '/');
     if (slash) {
         *slash = '\0';
-        owe_mkdir_p(dir);
+        hwe_mkdir_p(dir);
     }
     f = calloc(1, sizeof(*f));
     if (!f) {
         return NULL;
     }
-    for (i = 0; i < OWE_FEED_MAX_CLIENTS; i++) {
+    for (i = 0; i < HWE_FEED_MAX_CLIENTS; i++) {
         f->clients[i].fd = -1;
     }
-    for (i = 0; i < OWE_FEED_SLOTS; i++) {
+    for (i = 0; i < HWE_FEED_SLOTS; i++) {
         f->slots[i].fd = -1;
     }
     f->egl = egl;
-    f->srv = owe_ipc_server_new(socket_path);
+    f->srv = hwe_ipc_server_new(socket_path);
     if (!f->srv) {
         free(f);
         return NULL;
     }
-    fcntl(owe_ipc_server_fd(f->srv), F_SETFL, O_NONBLOCK);
+    fcntl(hwe_ipc_server_fd(f->srv), F_SETFL, O_NONBLOCK);
     return f;
 }
 
-void owe_feed_free(struct owe_feed *f) {
+void hwe_feed_free(struct hwe_feed *f) {
     int i;
     if (!f) {
         return;
     }
     if (f->egl) {
-        owe_egl_make_current(f->egl);
+        hwe_egl_make_current(f->egl);
     }
-    for (i = 0; i < OWE_FEED_MAX_CLIENTS; i++) {
+    for (i = 0; i < HWE_FEED_MAX_CLIENTS; i++) {
         client_remove(f, i);
     }
-    for (i = 0; i < OWE_FEED_SLOTS; i++) {
+    for (i = 0; i < HWE_FEED_SLOTS; i++) {
         slot_reset(&f->slots[i]);
     }
-    owe_ipc_server_free(f->srv);
+    hwe_ipc_server_free(f->srv);
     free(f);
 }
 
-int owe_feed_fd(struct owe_feed *f) {
-    return f ? owe_ipc_server_fd(f->srv) : -1;
+int hwe_feed_fd(struct hwe_feed *f) {
+    return f ? hwe_ipc_server_fd(f->srv) : -1;
 }
 
-void owe_feed_accept(struct owe_feed *f) {
+void hwe_feed_accept(struct hwe_feed *f) {
     int fd;
     int i;
     if (!f) {
         return;
     }
-    while ((fd = owe_ipc_server_accept(f->srv)) >= 0) {
+    while ((fd = hwe_ipc_server_accept(f->srv)) >= 0) {
         fcntl(fd, F_SETFL, O_NONBLOCK);
-        for (i = 0; i < OWE_FEED_MAX_CLIENTS; i++) {
+        for (i = 0; i < HWE_FEED_MAX_CLIENTS; i++) {
             if (f->clients[i].fd < 0) {
                 f->clients[i].fd = fd;
                 f->clients[i].mapped = false;
@@ -338,7 +338,7 @@ void owe_feed_accept(struct owe_feed *f) {
                 break;
             }
         }
-        if (i == OWE_FEED_MAX_CLIENTS) {
+        if (i == HWE_FEED_MAX_CLIENTS) {
             close(fd);
             continue;
         }
@@ -348,10 +348,10 @@ void owe_feed_accept(struct owe_feed *f) {
     }
 }
 
-int owe_feed_pollfds(struct owe_feed *f, struct pollfd *fds) {
+int hwe_feed_pollfds(struct hwe_feed *f, struct pollfd *fds) {
     int n = 0;
     int i;
-    for (i = 0; f && i < OWE_FEED_MAX_CLIENTS; i++) {
+    for (i = 0; f && i < HWE_FEED_MAX_CLIENTS; i++) {
         if (f->clients[i].fd >= 0) {
             fds[n].fd = f->clients[i].fd;
             fds[n].events = POLLIN;
@@ -361,13 +361,13 @@ int owe_feed_pollfds(struct owe_feed *f, struct pollfd *fds) {
     return n;
 }
 
-static void handle_ack(struct owe_feed *f, int client, uint32_t slot, uint64_t seq) {
-    if (slot < OWE_FEED_SLOTS && f->slots[slot].seq == seq) {
+static void handle_ack(struct hwe_feed *f, int client, uint32_t slot, uint64_t seq) {
+    if (slot < HWE_FEED_SLOTS && f->slots[slot].seq == seq) {
         f->slots[slot].pending &= ~(UINT32_C(1) << client);
     }
 }
 
-static void poll_client(struct owe_feed *f, int idx) {
+static void poll_client(struct hwe_feed *f, int idx) {
     struct feed_client *c = &f->clients[idx];
     for (int messages = 0; messages < 64; messages++) {
         ssize_t n = recv(c->fd, (char *)&c->msg + c->len, sizeof(c->msg) - c->len, 0);
@@ -394,23 +394,23 @@ static void poll_client(struct owe_feed *f, int idx) {
     }
 }
 
-void owe_feed_poll_clients(struct owe_feed *f, struct owe_mpv *m) {
+void hwe_feed_poll_clients(struct hwe_feed *f, struct hwe_mpv *m) {
     int i;
     if (!f) {
         return;
     }
-    for (i = 0; i < OWE_FEED_MAX_CLIENTS; i++) {
+    for (i = 0; i < HWE_FEED_MAX_CLIENTS; i++) {
         if (f->clients[i].fd >= 0) {
             poll_client(f, i);
         }
     }
-    int64_t now = owe_ipc_now_ms();
-    for (i = 0; i < OWE_FEED_SLOTS; i++) {
+    int64_t now = hwe_ipc_now_ms();
+    for (i = 0; i < HWE_FEED_SLOTS; i++) {
         struct feed_slot *slot = &f->slots[i];
         if (slot->pending && now - slot->published_ms >= FEED_ACK_TIMEOUT_MS) {
-            for (int client = 0; client < OWE_FEED_MAX_CLIENTS; client++) {
+            for (int client = 0; client < HWE_FEED_MAX_CLIENTS; client++) {
                 if (slot->pending & (UINT32_C(1) << client)) {
-                    OWE_WARN("feed client %d missed its acknowledgement deadline", client);
+                    HWE_WARN("feed client %d missed its acknowledgement deadline", client);
                     client_remove(f, client);
                 }
             }
@@ -418,56 +418,56 @@ void owe_feed_poll_clients(struct owe_feed *f, struct owe_mpv *m) {
     }
     if (f->active && m) {
         /* A new client needs decode to start before the first buffers exist. */
-        owe_mpv_set_paused(m, client_count(f) == 0);
+        hwe_mpv_set_paused(m, client_count(f) == 0);
     }
 }
 
-void owe_feed_start(struct owe_feed *f) {
+void hwe_feed_start(struct hwe_feed *f) {
     int i;
     if (!f) {
         return;
     }
     f->active = true;
     if (f->width > 0 && f->height > 0 && f->slots[0].fd >= 0) {
-        for (i = 0; i < OWE_FEED_MAX_CLIENTS; i++) {
+        for (i = 0; i < HWE_FEED_MAX_CLIENTS; i++) {
             if (f->clients[i].fd >= 0 && !f->clients[i].mapped) {
                 send_hello(f, &f->clients[i]);
             }
         }
     }
-    OWE_INFO("feed started");
+    HWE_INFO("feed started");
 }
 
-void owe_feed_stop(struct owe_feed *f) {
+void hwe_feed_stop(struct hwe_feed *f) {
     int i;
     if (!f) {
         return;
     }
     f->active = false;
-    for (i = 0; i < OWE_FEED_MAX_CLIENTS; i++) {
+    for (i = 0; i < HWE_FEED_MAX_CLIENTS; i++) {
         client_remove(f, i);
     }
-    if (f->egl) owe_egl_make_current(f->egl);
-    for (i = 0; i < OWE_FEED_SLOTS; i++) slot_reset(&f->slots[i]);
+    if (f->egl) hwe_egl_make_current(f->egl);
+    for (i = 0; i < HWE_FEED_SLOTS; i++) slot_reset(&f->slots[i]);
     f->width = f->height = 0;
-    OWE_INFO("feed stopped");
+    HWE_INFO("feed stopped");
 }
 
-bool owe_feed_running(struct owe_feed *f) {
+bool hwe_feed_running(struct hwe_feed *f) {
     return f && f->active;
 }
 
-bool owe_feed_has_clients(struct owe_feed *f) {
+bool hwe_feed_has_clients(struct hwe_feed *f) {
     return f && client_count(f) > 0;
 }
 
-void owe_feed_set_target_size(struct owe_feed *f, int width, int height) {
+void hwe_feed_set_target_size(struct hwe_feed *f, int width, int height) {
     if (!f) return;
     f->target_width = width;
     f->target_height = height;
 }
 
-static void frame_size(struct owe_feed *f, int *w, int *h) {
+static void frame_size(struct hwe_feed *f, int *w, int *h) {
     double scale = 1.0;
     if (f->target_width > 0 && f->target_height > 0) {
         double sx = (double)f->target_width / *w;
@@ -487,7 +487,7 @@ static void frame_size(struct owe_feed *f, int *w, int *h) {
     }
 }
 
-int owe_feed_publish(struct owe_feed *f, struct owe_mpv *m) {
+int hwe_feed_publish(struct hwe_feed *f, struct hwe_mpv *m) {
     struct feed_slot *s;
     struct feed_msg frame;
     int w = 0;
@@ -497,21 +497,21 @@ int owe_feed_publish(struct owe_feed *f, struct owe_mpv *m) {
     if (!f || !f->active || !m || client_count(f) == 0) {
         return -1;
     }
-    if (!owe_mpv_has_video(m) || owe_mpv_video_size(m, &w, &h) != 0) {
+    if (!hwe_mpv_has_video(m) || hwe_mpv_video_size(m, &w, &h) != 0) {
         return -1;
     }
     if (w <= 0 || h <= 0) {
         return -1;
     }
     frame_size(f, &w, &h);
-    owe_egl_make_current(f->egl);
+    hwe_egl_make_current(f->egl);
     if (ensure_slots(f, w, h) != 0) {
         return -1;
     }
     if (mapped_count(f) == 0) {
         return -1;
     }
-    for (i = 0; i < OWE_FEED_SLOTS; i++) {
+    for (i = 0; i < HWE_FEED_SLOTS; i++) {
         if (!f->slots[i].pending) {
             slot = i;
             break;
@@ -521,7 +521,7 @@ int owe_feed_publish(struct owe_feed *f, struct owe_mpv *m) {
         return -1;
     }
     s = &f->slots[slot];
-    if (owe_mpv_render_fbo(m, (int)s->fbo, s->w, s->h) != 0) {
+    if (hwe_mpv_render_fbo(m, (int)s->fbo, s->w, s->h) != 0) {
         return -1;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, s->fbo);
@@ -533,7 +533,7 @@ int owe_feed_publish(struct owe_feed *f, struct owe_mpv *m) {
     glReadPixels(0, 0, s->w, s->h, GL_RGBA, GL_UNSIGNED_BYTE, s->map);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     s->seq = ++f->seq;
-    s->published_ms = owe_ipc_now_ms();
+    s->published_ms = hwe_ipc_now_ms();
     s->pending = 0;
     memset(&frame, 0, sizeof(frame));
     frame.magic = FEED_MAGIC;
@@ -545,7 +545,7 @@ int owe_feed_publish(struct owe_feed *f, struct owe_mpv *m) {
     frame.stride = (uint32_t)s->stride;
     frame.format = FEED_FORMAT_RGBA8888;
     frame.seq = s->seq;
-    for (i = OWE_FEED_MAX_CLIENTS - 1; i >= 0; i--) {
+    for (i = HWE_FEED_MAX_CLIENTS - 1; i >= 0; i--) {
         struct feed_client *c = &f->clients[i];
         if (c->fd < 0 || !c->mapped) {
             continue;

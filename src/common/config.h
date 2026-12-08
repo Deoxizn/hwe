@@ -2,7 +2,7 @@
 
 #include <stdbool.h>
 
-typedef struct owe_config {
+typedef struct hwe_config {
     bool pause_fullscreen;
     bool pause_occupied_workspace;
     bool battery_poster;
@@ -15,7 +15,7 @@ typedef struct owe_config {
     int fade_ms;
     char blocklist[16][64];
     int blocklist_count;
-} owe_config_t;
+} hwe_config_t;
 
-void owe_config_defaults(owe_config_t *cfg);
-int owe_config_load(owe_config_t *cfg, const char *path);
+void hwe_config_defaults(hwe_config_t *cfg);
+int hwe_config_load(hwe_config_t *cfg, const char *path);

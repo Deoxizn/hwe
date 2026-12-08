@@ -4,21 +4,21 @@
 #include <time.h>
 #include <unistd.h>
 
-static const char *g_tag = "owe";
-static owe_log_level_t g_level = OWE_LOG_INFO;
+static const char *g_tag = "hwe";
+static hwe_log_level_t g_level = HWE_LOG_INFO;
 
-void owe_log_init(const char *tag, owe_log_level_t level) {
+void hwe_log_init(const char *tag, hwe_log_level_t level) {
     if (tag) {
         g_tag = tag;
     }
     g_level = level;
 }
 
-void owe_log_set_level(owe_log_level_t level) {
+void hwe_log_set_level(hwe_log_level_t level) {
     g_level = level;
 }
 
-void owe_log(owe_log_level_t level, const char *file, int line, const char *fmt, ...) {
+void hwe_log(hwe_log_level_t level, const char *file, int line, const char *fmt, ...) {
     if (!fmt) return;
     static const char *names[] = { "DEBUG", "INFO", "WARN", "ERROR" };
     FILE *out;
@@ -30,7 +30,7 @@ void owe_log(owe_log_level_t level, const char *file, int line, const char *fmt,
     if (level < g_level) {
         return;
     }
-    out = level >= OWE_LOG_WARN ? stderr : stdout;
+    out = level >= HWE_LOG_WARN ? stderr : stdout;
     clock_gettime(CLOCK_REALTIME, &ts);
     localtime_r(&ts.tv_sec, &tm);
     strftime(tbuf, sizeof(tbuf), "%H:%M:%S", &tm);

@@ -36,4 +36,4 @@ jobs:
       - name: Build, test and play video on arm64
         run: test/e2e/run.sh linux/arm64
         env:
-          OWE_E2E_TIMEOUT_MULTIPLIER: 3
+          HWE_E2E_TIMEOUT_MULTIPLIER: 3

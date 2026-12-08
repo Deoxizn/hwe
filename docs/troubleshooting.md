@@ -1,6 +1,6 @@
 # Black background diagnosis
 
-`OWE_HWDEC=no` selects software video decode.
+`HWE_HWDEC=no` selects software video decode.
 The renderer still uses OpenGL, EGL, and Wayland to display frames.
 A black background with this setting does not establish a decoder failure or a driver failure.
 
@@ -9,12 +9,12 @@ A black background with this setting does not establish a decoder failure or a d
 Run these commands on the affected machine while the background is black:
 
 ```bash
-owe --version
-owe status
-owe render-status
-owe config
-systemctl --user show owed.service --property=ExecStart --property=FragmentPath
-journalctl --user -u owed.service -b -n 200 --no-pager -o cat
+hwe --version
+hwe status
+hwe render-status
+hwe config
+systemctl --user show hwed.service --property=ExecStart --property=FragmentPath
+journalctl --user -u hwed.service -b -n 200 --no-pager -o cat
 hyprctl -j monitors
 ```
 
@@ -54,7 +54,7 @@ Useful fields in the current renderer status:
 | Field | Interpretation |
 | --- | --- |
 | `outputs` | Zero means the renderer has no output surfaces. |
-| `skipped` | Lists outputs that OWE skips because of fullscreen coverage or DRM DPMS state. |
+| `skipped` | Lists outputs that HWE skips because of fullscreen coverage or DRM DPMS state. |
 | `swaps` | Counts successful desktop EGL swaps across current outputs. |
 | `swap_failures` | Counts failed desktop EGL swaps across current outputs. |
 | `presented` | The fewest successful swaps, since the renderer was last given an intro, of any current output that is not skipped: frames of it every screen has shown. |
@@ -67,36 +67,36 @@ Lock-feed frames do not use desktop swaps.
 
 ## Isolate DRM DPMS checks
 
-OWE normally uses DRM sysfs state as an additional guard against swaps on powered-off outputs.
+HWE normally uses DRM sysfs state as an additional guard against swaps on powered-off outputs.
 An incorrect `Off` result can therefore prevent every desktop frame, independently of the decoder.
 This is one possible cause to test, not a confirmed explanation for the NVIDIA report.
 
-The following diagnostic switch requires OWE 0.2.7 or later.
+The following diagnostic switch requires HWE 0.2.7 or later.
 
 1. Open a dedicated user-service override:
 
    ```bash
-   systemctl --user edit --drop-in=owe-dpms-debug.conf owed.service
+   systemctl --user edit --drop-in=hwe-dpms-debug.conf hwed.service
    ```
 
 2. Put these lines in the override:
 
    ```ini
    [Service]
-   Environment=OWE_DRM_DPMS=0
+   Environment=HWE_DRM_DPMS=0
    ```
 
 3. Restart the service:
 
    ```bash
-   systemctl --user restart owed.service
+   systemctl --user restart hwed.service
    ```
 
 4. Capture both status replies again:
 
    ```bash
-   owe status
-   owe render-status
+   hwe status
+   hwe render-status
    ```
 
 Both replies report `drm_dpms:false` while the renderer runs.
@@ -111,7 +111,7 @@ To remove this diagnostic override:
 1. Delete its dedicated file:
 
    ```bash
-   rm "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/owed.service.d/owe-dpms-debug.conf"
+   rm "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/hwed.service.d/hwe-dpms-debug.conf"
    ```
 
 2. Reload the service definitions:
@@ -123,11 +123,11 @@ To remove this diagnostic override:
 3. Restart the service:
 
    ```bash
-   systemctl --user restart owed.service
+   systemctl --user restart hwed.service
    ```
 
 ## Submit the report
 
-Open [a new OWE issue](https://github.com/omacom/owe/issues/new).
+Open [a new HWE issue](https://github.com/Deoxizn/hwe/issues/new).
 Include the hardware details, commands tried, and diagnostic output.
 If GitHub rejects the issue, provide its exact error message through the current support channel.

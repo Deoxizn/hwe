@@ -1,0 +1,19 @@
+#!/bin/bash
+# hwe idle hooks for hypridle. Add to ~/.config/hypr/hypridle.conf:
+#
+#   listener {
+#     timeout = 300
+#     on-timeout = hwe-idle on
+#     on-resume = hwe-idle off
+#   }
+#
+# Install with: install -Dm755 hooks/hwe-idle ~/.local/bin/hwe-idle
+set -u
+
+SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hwe/hwed.sock"
+
+case "${1:-}" in
+  on) printf '{"cmd":"idle-pause"}\n' | socat - "UNIX-CONNECT:$SOCK" >/dev/null 2>&1 || true ;;
+  off) printf '{"cmd":"idle-resume"}\n' | socat - "UNIX-CONNECT:$SOCK" >/dev/null 2>&1 || true ;;
+  *) echo "Usage: hwe-idle on|off" >&2; exit 1 ;;
+esac

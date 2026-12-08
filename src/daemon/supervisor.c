@@ -14,14 +14,14 @@
 #include "common_ipc.h"
 #include "log.h"
 #include "json.h"
-#include "owe_spawn.h"
+#include "hwe_spawn.h"
 #include "xdg.h"
 
 /* A renderer on a slow ARM board can need more than one second to load the GPU
  * driver and libmpv. The daemon blocks while it waits, so only a renderer that
  * never creates its socket costs the full wait. With a 1 second stop before
  * and after it, a restart request still answers within the 10 second reply
- * timeout of the owe CLI. */
+ * timeout of the hwe CLI. */
 #ifndef RENDER_START_MS
 #define RENDER_START_MS 7000
 #endif
@@ -37,7 +37,7 @@
 /* A stopped renderer gets this long to exit after SIGTERM, then SIGKILL. */
 #define RENDER_STOP_MS 1000
 
-struct owed_supervisor {
+struct hwed_supervisor {
     pid_t child;
     char socket_path[4096];
     int restarts;
@@ -54,14 +54,14 @@ static int64_t monotonic_ms(void) {
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
-struct owed_supervisor *owed_supervisor_new(const char *daemon_socket) {
-    struct owed_supervisor *s = calloc(1, sizeof(*s));
+struct hwed_supervisor *hwed_supervisor_new(const char *daemon_socket) {
+    struct hwed_supervisor *s = calloc(1, sizeof(*s));
     if (!s) {
         return NULL;
     }
-    int rc = daemon_socket ? owe_socket_path_sibling(daemon_socket, "render.sock", s->socket_path,
+    int rc = daemon_socket ? hwe_socket_path_sibling(daemon_socket, "render.sock", s->socket_path,
                                                      sizeof(s->socket_path)) :
-                             owe_socket_path_render(s->socket_path, sizeof(s->socket_path));
+                             hwe_socket_path_render(s->socket_path, sizeof(s->socket_path));
     if (rc != 0) {
         free(s);
         return NULL;
@@ -69,16 +69,16 @@ struct owed_supervisor *owed_supervisor_new(const char *daemon_socket) {
     return s;
 }
 
-void owed_supervisor_free(struct owed_supervisor *s) {
+void hwed_supervisor_free(struct hwed_supervisor *s) {
     if (!s) {
         return;
     }
-    owed_supervisor_stop(s);
+    hwed_supervisor_stop(s);
     free(s);
 }
 
 static int render_socket_ready(const char *path) {
-    int fd = owe_ipc_connect(path);
+    int fd = hwe_ipc_connect(path);
     if (fd < 0) {
         return 0;
     }
@@ -86,11 +86,11 @@ static int render_socket_ready(const char *path) {
     return 1;
 }
 
-static int spawn_render(struct owed_supervisor *s) {
+static int spawn_render(struct hwed_supervisor *s) {
     char self[PATH_MAX];
     char dir[PATH_MAX * 2];
     char cand[PATH_MAX * 2 + 64];
-    char *argv[] = { "owe-render", "--socket", s->socket_path, NULL };
+    char *argv[] = { "hwe-render", "--socket", s->socket_path, NULL };
     ssize_t n;
     char *slash;
     n = readlink("/proc/self/exe", self, sizeof(self) - 1);
@@ -100,58 +100,58 @@ static int spawn_render(struct owed_supervisor *s) {
         slash = strrchr(dir, '/');
         if (slash) {
             *slash = '\0';
-            snprintf(cand, sizeof(cand), "%s/owe-render", dir);
+            snprintf(cand, sizeof(cand), "%s/hwe-render", dir);
             if (access(cand, X_OK) == 0) {
                 char *sibling[] = {cand, "--socket", s->socket_path, NULL};
-                return owe_spawn(cand, sibling, &s->child);
+                return hwe_spawn(cand, sibling, &s->child);
             }
             slash = strrchr(dir, '/');
             if (slash) {
                 *slash = '\0';
-                snprintf(cand, sizeof(cand), "%s/render/owe-render", dir);
+                snprintf(cand, sizeof(cand), "%s/render/hwe-render", dir);
                 if (access(cand, X_OK) == 0) {
                     char *argv2[] = { cand, "--socket", s->socket_path, NULL };
-                    if (owe_spawn(cand, argv2, &s->child) == 0) {
+                    if (hwe_spawn(cand, argv2, &s->child) == 0) {
                         return 0;
                     }
                 }
             }
         }
     }
-    return owe_spawn("owe-render", argv, &s->child);
+    return hwe_spawn("hwe-render", argv, &s->child);
 }
 
 /* Returns 1 when the late renderer has its socket. A renderer that is still
  * without one at late_until is stopped. */
-static int late_start_ready(struct owed_supervisor *s) {
+static int late_start_ready(struct hwed_supervisor *s) {
     if (render_socket_ready(s->socket_path)) {
-        OWE_INFO("owe-render ready after %lld ms", (long long)(monotonic_ms() - s->started));
+        HWE_INFO("hwe-render ready after %lld ms", (long long)(monotonic_ms() - s->started));
         s->late_until = 0;
         return 1;
     }
     if (monotonic_ms() >= s->late_until) {
-        OWE_ERROR("owe-render socket never appeared after %d ms", RENDER_LATE_MS);
-        owed_supervisor_stop(s);
+        HWE_ERROR("hwe-render socket never appeared after %d ms", RENDER_LATE_MS);
+        hwed_supervisor_stop(s);
         s->next_restart = monotonic_ms() + RENDER_RETRY_MS;
     }
     return 0;
 }
 
-int owed_supervisor_prewarm(struct owed_supervisor *s) {
+int hwed_supervisor_prewarm(struct hwed_supervisor *s) {
     if (!s || s->child > 0) return 0;
     if (spawn_render(s) != 0) {
-        OWE_ERROR("failed to spawn owe-render");
+        HWE_ERROR("failed to spawn hwe-render");
         return -1;
     }
     s->restarts++;
     s->started = monotonic_ms();
     s->next_restart = s->started + 2000;
     s->prewarming = true;
-    OWE_INFO("owe-render spawned pid=%d (restart #%d)", (int)s->child, s->restarts);
+    HWE_INFO("hwe-render spawned pid=%d (restart #%d)", (int)s->child, s->restarts);
     return 0;
 }
 
-int owed_supervisor_ensure_running(struct owed_supervisor *s) {
+int hwed_supervisor_ensure_running(struct hwed_supervisor *s) {
     if (!s) {
         return -1;
     }
@@ -173,11 +173,11 @@ int owed_supervisor_ensure_running(struct owed_supervisor *s) {
     if (monotonic_ms() < s->next_restart) return -1;
     s->next_restart = monotonic_ms() + 2000;
     if (spawn_render(s) != 0) {
-        OWE_ERROR("failed to spawn owe-render");
+        HWE_ERROR("failed to spawn hwe-render");
         return -1;
     }
     s->restarts++;
-    OWE_INFO("owe-render spawned pid=%d (restart #%d)", (int)s->child, s->restarts);
+    HWE_INFO("hwe-render spawned pid=%d (restart #%d)", (int)s->child, s->restarts);
     s->started = monotonic_ms();
 wait_socket:
     while (monotonic_ms() < s->started + RENDER_START_MS) {
@@ -186,28 +186,28 @@ wait_socket:
             return -1;
         }
         if (render_socket_ready(s->socket_path)) {
-            OWE_INFO("owe-render ready after %lld ms", (long long)(monotonic_ms() - s->started));
+            HWE_INFO("hwe-render ready after %lld ms", (long long)(monotonic_ms() - s->started));
             return 0;
         }
         usleep(5000);
     }
-    OWE_WARN("owe-render has no socket after %d ms, the main loop waits for it until %d ms",
+    HWE_WARN("hwe-render has no socket after %d ms, the main loop waits for it until %d ms",
              RENDER_START_MS, RENDER_LATE_MS);
     s->late_until = s->started + RENDER_LATE_MS;
     return 1;
 }
 
-int owed_supervisor_poll_start(struct owed_supervisor *s) {
+int hwed_supervisor_poll_start(struct hwed_supervisor *s) {
     if (!s || !s->late_until) return 0;
-    if (!owed_render_is_alive(s)) return 0;
+    if (!hwed_render_is_alive(s)) return 0;
     return late_start_ready(s);
 }
 
-bool owed_supervisor_starting(struct owed_supervisor *s) {
+bool hwed_supervisor_starting(struct hwed_supervisor *s) {
     return s && s->late_until;
 }
 
-void owed_supervisor_reap(struct owed_supervisor *s) {
+void hwed_supervisor_reap(struct hwed_supervisor *s) {
     int status = 0;
     pid_t w;
     if (!s) {
@@ -216,14 +216,14 @@ void owed_supervisor_reap(struct owed_supervisor *s) {
     if (s->child <= 0) return;
     w = waitpid(s->child, &status, WNOHANG);
     if (w == s->child || (w < 0 && errno == ECHILD)) {
-        OWE_WARN("owe-render pid=%d exited status=%d", (int)s->child, status);
+        HWE_WARN("hwe-render pid=%d exited status=%d", (int)s->child, status);
         s->child = 0;
         s->late_until = 0;
         s->prewarming = false;
     }
 }
 
-void owed_supervisor_stop(struct owed_supervisor *s) {
+void hwed_supervisor_stop(struct hwed_supervisor *s) {
     if (!s) return;
     s->next_restart = 0;
     s->late_until = 0;
@@ -246,7 +246,7 @@ void owed_supervisor_stop(struct owed_supervisor *s) {
     s->child = 0;
 }
 
-int owed_supervisor_send(struct owed_supervisor *s, const char *line, char *reply,
+int hwed_supervisor_send(struct hwed_supervisor *s, const char *line, char *reply,
                          unsigned long reply_len) {
     int fd;
     if (!s || !line) {
@@ -256,20 +256,20 @@ int owed_supervisor_send(struct owed_supervisor *s, const char *line, char *repl
     /* Only the daemon's restart path may spawn: it also resets loaded-media
      * and playback state. A send must never silently create an empty renderer.
      * A late or prewarming renderer gets commands after ensure_running takes it. */
-    if (!owed_render_is_alive(s) || s->late_until || s->prewarming) {
+    if (!hwed_render_is_alive(s) || s->late_until || s->prewarming) {
         return -1;
     }
-    fd = owe_ipc_connect(s->socket_path);
+    fd = hwe_ipc_connect(s->socket_path);
     if (fd < 0) {
         return -1;
     }
-    owe_ipc_set_timeout(fd, 5000);
-    if (owe_ipc_send_line(fd, line) != 0) {
+    hwe_ipc_set_timeout(fd, 5000);
+    if (hwe_ipc_send_line(fd, line) != 0) {
         close(fd);
         return -1;
     }
     if (reply && reply_len > 0) {
-        if (owe_ipc_recv_line(fd, reply, reply_len) == 0) {
+        if (hwe_ipc_recv_line(fd, reply, reply_len) == 0) {
             close(fd);
             return 0;
         }
@@ -280,20 +280,20 @@ int owed_supervisor_send(struct owed_supervisor *s, const char *line, char *repl
     return 0;
 }
 
-int owed_supervisor_load(struct owed_supervisor *s, const char *path, const char *kind,
+int hwed_supervisor_load(struct hwed_supervisor *s, const char *path, const char *kind,
                          const char *from, bool hold) {
     char *line = NULL;
     char reply[8192];
-    char *qp = owe_json_quote(path), *qk = owe_json_quote(kind);
-    char *qf = from && *from ? owe_json_quote(from) : NULL;
+    char *qp = hwe_json_quote(path), *qk = hwe_json_quote(kind);
+    char *qf = from && *from ? hwe_json_quote(from) : NULL;
     int rc = -1;
     if (qp && qk) {
         if (qf) {
             if (asprintf(&line, "{\"cmd\":\"load\",\"path\":%s,\"kind\":%s,\"from\":%s,\"hold\":%s}",
                          qp, qk, qf, hold ? "true" : "false") >= 0)
-                rc = owed_supervisor_send(s, line, reply, sizeof(reply));
+                rc = hwed_supervisor_send(s, line, reply, sizeof(reply));
         } else if (asprintf(&line, "{\"cmd\":\"load\",\"path\":%s,\"kind\":%s,\"async\":true}", qp, qk) >= 0) {
-            rc = owed_supervisor_send(s, line, reply, sizeof(reply));
+            rc = hwed_supervisor_send(s, line, reply, sizeof(reply));
         }
     }
     free(qp);
@@ -301,52 +301,52 @@ int owed_supervisor_load(struct owed_supervisor *s, const char *path, const char
     free(qf);
     free(line);
     if (rc != 0) return -1;
-    if (!owe_json_ok(reply)) {
-        OWE_ERROR("renderer load rejected: %s", reply);
+    if (!hwe_json_ok(reply)) {
+        HWE_ERROR("renderer load rejected: %s", reply);
         return -1;
     }
     return 0;
 }
 
-static int send_ok(struct owed_supervisor *s, const char *line) {
+static int send_ok(struct hwed_supervisor *s, const char *line) {
     char reply[1024];
-    return owed_supervisor_send(s, line, reply, sizeof(reply)) == 0 && owe_json_ok(reply) ? 0 : -1;
+    return hwed_supervisor_send(s, line, reply, sizeof(reply)) == 0 && hwe_json_ok(reply) ? 0 : -1;
 }
 
-int owed_supervisor_pause(struct owed_supervisor *s) {
+int hwed_supervisor_pause(struct hwed_supervisor *s) {
     return send_ok(s, "{\"cmd\":\"pause\"}");
 }
 
-int owed_supervisor_resume(struct owed_supervisor *s) {
+int hwed_supervisor_resume(struct hwed_supervisor *s) {
     return send_ok(s, "{\"cmd\":\"resume\"}");
 }
 
-int owed_supervisor_feed_start(struct owed_supervisor *s) {
+int hwed_supervisor_feed_start(struct hwed_supervisor *s) {
     return send_ok(s, "{\"cmd\":\"feed\"}");
 }
 
-int owed_supervisor_feed_stop(struct owed_supervisor *s) {
+int hwed_supervisor_feed_stop(struct hwed_supervisor *s) {
     return send_ok(s, "{\"cmd\":\"feed-stop\"}");
 }
 
-int owed_supervisor_stop_render(struct owed_supervisor *s) {
+int hwed_supervisor_stop_render(struct hwed_supervisor *s) {
     return send_ok(s, "{\"cmd\":\"stop\"}");
 }
 
-int owed_supervisor_intro_show(struct owed_supervisor *s) {
+int hwed_supervisor_intro_show(struct hwed_supervisor *s) {
     return send_ok(s, "{\"cmd\":\"intro-show\"}");
 }
 
-int owed_supervisor_fade(struct owed_supervisor *s, int ms) {
+int hwed_supervisor_fade(struct hwed_supervisor *s, int ms) {
     char line[128];
     snprintf(line, sizeof(line), "{\"cmd\":\"fade\",\"ms\":%d}", ms);
     return send_ok(s, line);
 }
 
-int owed_render_is_alive(struct owed_supervisor *s) {
+int hwed_render_is_alive(struct hwed_supervisor *s) {
     if (!s || s->child <= 0) {
         return 0;
     }
-    owed_supervisor_reap(s);
+    hwed_supervisor_reap(s);
     return s->child > 0;
 }

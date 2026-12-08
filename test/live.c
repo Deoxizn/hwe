@@ -19,11 +19,11 @@ static double now(void) {
 }
 
 static yyjson_doc *call(const char *socket, const char *request) {
-    char reply[OWE_IPC_MAX_LINE];
-    int fd = owe_ipc_connect(socket);
+    char reply[HWE_IPC_MAX_LINE];
+    int fd = hwe_ipc_connect(socket);
     CHECK(fd >= 0);
-    CHECK(owe_ipc_send_line(fd, request) == 0);
-    CHECK(owe_ipc_recv_line(fd, reply, sizeof(reply)) == 0);
+    CHECK(hwe_ipc_send_line(fd, request) == 0);
+    CHECK(hwe_ipc_recv_line(fd, reply, sizeof(reply)) == 0);
     close(fd);
     yyjson_doc *doc = yyjson_read(reply, strlen(reply), 0);
     CHECK(doc);
@@ -44,13 +44,13 @@ static void ok(const char *request) {
 }
 
 int main(void) {
-    CHECK(owe_socket_path_daemon(daemon_socket, sizeof(daemon_socket)) == 0);
-    CHECK(owe_socket_path_render(render_socket, sizeof(render_socket)) == 0);
+    CHECK(hwe_socket_path_daemon(daemon_socket, sizeof(daemon_socket)) == 0);
+    CHECK(hwe_socket_path_render(render_socket, sizeof(render_socket)) == 0);
     yyjson_doc *doc = call(daemon_socket, "{\"cmd\":\"status\"}");
     yyjson_val *state = yyjson_doc_get_root(doc);
     const char *source = yyjson_get_str(yyjson_obj_get(state, "source_path"));
     CHECK(source);
-    char *quoted = owe_json_quote(source), *request = NULL;
+    char *quoted = hwe_json_quote(source), *request = NULL;
     CHECK(quoted && asprintf(&request, "{\"cmd\":\"set\",\"path\":%s}", quoted) > 0);
     bool paused = yyjson_get_bool(yyjson_obj_get(state, "paused"));
     bool manual = yyjson_get_bool(yyjson_obj_get(state, "manual_pause"));
@@ -58,21 +58,21 @@ int main(void) {
     ok(request);
     free(request); free(quoted);
     /* A client that sends after connect must wake the poll loop. */
-    int fd = owe_ipc_connect(daemon_socket);
+    int fd = hwe_ipc_connect(daemon_socket);
     CHECK(fd >= 0);
     CHECK(send(fd, "{\"cmd\":", 7, 0) == 7);
     usleep(100000);
     double start = now();
     CHECK(send(fd, "\"status\"}\n", 10, 0) == 10);
-    char reply[OWE_IPC_MAX_LINE];
-    CHECK(owe_ipc_recv_line(fd, reply, sizeof(reply)) == 0 && owe_json_ok(reply));
+    char reply[HWE_IPC_MAX_LINE];
+    CHECK(hwe_ipc_recv_line(fd, reply, sizeof(reply)) == 0 && hwe_json_ok(reply));
     double latency = now() - start;
     CHECK(latency < 0.5);
     close(fd);
     printf("Fragmented IPC response: %.2f ms\n", latency * 1000);
     for (int i = 0; i < 20; i++) ok("{\"cmd\":\"status\"}");
 
-    char bad[] = "/tmp/owe-invalid-XXXXXX.png";
+    char bad[] = "/tmp/hwe-invalid-XXXXXX.png";
     fd = mkstemps(bad, 4);
     CHECK(fd >= 0 && write(fd, "not an image", 12) == 12);
     close(fd);

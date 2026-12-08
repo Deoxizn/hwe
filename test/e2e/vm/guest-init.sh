@@ -14,9 +14,9 @@ mount -t tmpfs tmpfs /dev/shm
 mount -t tmpfs tmpfs /tmp
 
 modprobe -a virtio_gpu 9pnet_virtio 9p
-mkdir -p /src /opt/owe
+mkdir -p /src /opt/hwe
 mount -t 9p -o trans=virtio,version=9p2000.L,ro src /src
-mount -t 9p -o trans=virtio,version=9p2000.L,ro bin /opt/owe
+mount -t 9p -o trans=virtio,version=9p2000.L,ro bin /opt/hwe
 
 # Without udev, devtmpfs creates the DRM nodes for root only.
 i=0
@@ -26,22 +26,22 @@ while [ ! -e /dev/dri/renderD128 ] && [ "$i" -lt 100 ]; do
 done
 chmod 0666 /dev/dri/*
 
-timeout=$(sed -n 's/.*owe_timeout=\([0-9]*\).*/\1/p' /proc/cmdline)
-hwdec=$(sed -n 's/.*owe_hwdec=\([a-z0-9-]*\).*/\1/p' /proc/cmdline)
+timeout=$(sed -n 's/.*hwe_timeout=\([0-9]*\).*/\1/p' /proc/cmdline)
+hwdec=$(sed -n 's/.*hwe_hwdec=\([a-z0-9-]*\).*/\1/p' /proc/cmdline)
 if [ -n "$hwdec" ]; then
     echo "== VA-API in the guest"
     setpriv --reuid=1000 --regid=1000 --init-groups \
-        env HOME=/home/owe vainfo --display drm --device /dev/dri/renderD128 2>&1
+        env HOME=/home/hwe vainfo --display drm --device /dev/dri/renderD128 2>&1
 fi
 status=0
 for api in opengl gles; do
     echo "== Playback with $api on the virtio GPU, hwdec ${hwdec:-default}"
     setpriv --reuid=1000 --regid=1000 --init-groups \
-        env -i HOME=/home/owe PATH="$PATH" OWE_E2E_TIMEOUT="${timeout:-300}" \
-        python3 -u /src/test/e2e/e2e.py /opt/owe --api "$api" --gpu \
+        env -i HOME=/home/hwe PATH="$PATH" HWE_E2E_TIMEOUT="${timeout:-300}" \
+        python3 -u /src/test/e2e/e2e.py /opt/hwe --api "$api" --gpu \
         ${hwdec:+--hwdec "$hwdec"} || status=1
 done
-echo "OWE_VM_RESULT=$status"
+echo "HWE_VM_RESULT=$status"
 
 sync
 echo o > /proc/sysrq-trigger

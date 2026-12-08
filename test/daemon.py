@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 root = Path(os.environ["XDG_RUNTIME_DIR"])
-path = Path(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[1] == "--socket" else root / "owe/render.sock"
+path = Path(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[1] == "--socket" else root / "hwe/render.sock"
 slow_start = root / "slow-start"
 if slow_start.exists():
     delay = float(slow_start.read_text())
@@ -145,16 +145,16 @@ def check(condition, message, detail=""):
 
 
 def main():
-    owed = Path(sys.argv[1]).resolve()
-    owe = Path(sys.argv[2]).resolve()
-    check(owed.exists(), "owed binary exists", str(owed))
-    with tempfile.TemporaryDirectory(prefix="owe-daemon-") as directory:
+    hwed = Path(sys.argv[1]).resolve()
+    hwe = Path(sys.argv[2]).resolve()
+    check(hwed.exists(), "hwed binary exists", str(hwed))
+    with tempfile.TemporaryDirectory(prefix="hwe-daemon-") as directory:
         root = Path(directory)
-        shutil.copy2(owed, root / "owed")
-        mock = root / "owe-render"
+        shutil.copy2(hwed, root / "hwed")
+        mock = root / "hwe-render"
         mock.write_text(MOCK)
         mock.chmod(0o755)
-        current = root / "omarchy/current"
+        current = root / "hexciri/current"
         current.mkdir(parents=True)
         (root / "good.mp4").write_bytes(b"test")
         (root / "reject.mp4").write_bytes(b"not a video")
@@ -164,26 +164,26 @@ def main():
         (current / "background").symlink_to(root / "good.mp4")
         bin_dir = root / "bin"
         bin_dir.mkdir()
-        shell_stub = bin_dir / "omarchy-shell"
+        shell_stub = bin_dir / "hexciri-shell"
         shell_stub.write_text(
-            "#!/bin/sh\nprintf '%s timeout=%s\\n' \"$*\" \"$OMARCHY_SHELL_IPC_TIMEOUT\" >>\"$OWE_TEST_SHELL_LOG\"\n"
-            "if [ -e \"$OWE_TEST_SHELL_FAIL\" ] && { [ \"$4\" = true ] || { [ \"$2\" = setSuspended ] && [ \"$3\" = false ]; }; }; then exit 1; fi\n"
+            "#!/bin/sh\nprintf '%s timeout=%s\\n' \"$*\" \"$HEXCIRI_SHELL_IPC_TIMEOUT\" >>\"$HWE_TEST_SHELL_LOG\"\n"
+            "if [ -e \"$HWE_TEST_SHELL_FAIL\" ] && { [ \"$4\" = true ] || { [ \"$2\" = setSuspended ] && [ \"$3\" = false ]; }; }; then exit 1; fi\n"
             "exit 0\n")
         shell_stub.chmod(0o755)
         shell_log = root / "shell.log"
         env = os.environ.copy()
         env.update(XDG_RUNTIME_DIR=str(root), XDG_CONFIG_HOME=str(root),
                    XDG_STATE_HOME=str(root), XDG_CACHE_HOME=str(root),
-                   DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={root}/no-system-bus", OWE_DRM_DPMS="0")
-        env["OWE_TEST_SHELL_LOG"] = str(shell_log)
-        env["OWE_TEST_SHELL_FAIL"] = str(root / "shell-fail")
+                   DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={root}/no-system-bus", HWE_DRM_DPMS="0")
+        env["HWE_TEST_SHELL_LOG"] = str(shell_log)
+        env["HWE_TEST_SHELL_FAIL"] = str(root / "shell-fail")
         env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
         env.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
         daemon_socket = root / "custom/control.sock"
         render_socket = root / "custom/render.sock"
-        cli = [str(owe), "--socket", str(daemon_socket)]
+        cli = [str(hwe), "--socket", str(daemon_socket)]
         with (root / "daemon.log").open("w") as log:
-            daemon = subprocess.Popen([str(root / "owed"), "--socket", str(daemon_socket)],
+            daemon = subprocess.Popen([str(root / "hwed"), "--socket", str(daemon_socket)],
                                       env=env, stdout=log, stderr=log)
             try:
                 deadline = time.monotonic() + 10
@@ -212,7 +212,7 @@ def main():
                     time.sleep(0.1)
                 check(disable, "daemon disabled the shell background for the video")
                 check("setSuspended true timeout=4s" in text,
-                      "the shell gets longer than omarchy-shell's default to answer", text)
+                      "the shell gets longer than hexciri-shell's default to answer", text)
                 result = subprocess.run(cli + ["status"], env=env, capture_output=True, text=True, timeout=5)
                 check(result.returncode == 0 and json.loads(result.stdout)["status"] == "ok",
                       "the CLI reaches a custom daemon socket", result.stderr)
@@ -423,7 +423,7 @@ def main():
                       "the daemon reveals the intro over its still and brackets both transitions",
                       json.dumps(intro_commands))
 
-                # Omarchy's theme-set hook refreshes the background. While an
+                # Hexciri's theme-set hook refreshes the background. While an
                 # intro plays it names the intro's own still, so the intro
                 # plays on to its end.
                 intro = subprocess.Popen(cli + ["intro", "good.mp4"], env=env, cwd=root,
@@ -493,7 +493,7 @@ def main():
                 call(daemon_socket, "intro-stop")
                 out, err = intro.communicate(timeout=10)
                 check("shown" not in out, "the waiting launcher hears the intro was not shown", out + err)
-                usage = "owe intro [--start still|first-frame] [--refresh] [--hold] [--print-shown] <video>"
+                usage = "hwe intro [--start still|first-frame] [--refresh] [--hold] [--print-shown] <video>"
                 for args, case in ((["intro"], "without a video"),
                                    (["intro", "--start", "first-frame"], "without a video after --start"),
                                    (["intro", "--start"], "without a start value"),

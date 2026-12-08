@@ -2,19 +2,19 @@
 
 #include <stdbool.h>
 
-struct owed_policy;
+struct hwed_policy;
 
-struct owed_policy *owed_policy_new(void);
-void owed_policy_free(struct owed_policy *p);
+struct hwed_policy *hwed_policy_new(void);
+void hwed_policy_free(struct hwed_policy *p);
 
-void owed_policy_recompute(struct owed_policy *p);
-bool owed_policy_should_pause(struct owed_policy *p);
-bool owed_policy_should_poster(struct owed_policy *p);
-bool owed_policy_allows_feed(struct owed_policy *p);
-const char *owed_policy_reason(struct owed_policy *p);
+void hwed_policy_recompute(struct hwed_policy *p);
+bool hwed_policy_should_pause(struct hwed_policy *p);
+bool hwed_policy_should_poster(struct hwed_policy *p);
+bool hwed_policy_allows_feed(struct hwed_policy *p);
+const char *hwed_policy_reason(struct hwed_policy *p);
 
-void owed_policy_set_blocklisted(struct owed_policy *p, bool blocked);
-void owed_policy_set_manual_pause(struct owed_policy *p, bool paused);
-bool owed_policy_manual_pause(struct owed_policy *p);
-void owed_policy_set_idle_pause(struct owed_policy *p, bool paused);
-bool owed_policy_idle_pause(struct owed_policy *p);
+void hwed_policy_set_blocklisted(struct hwed_policy *p, bool blocked);
+void hwed_policy_set_manual_pause(struct hwed_policy *p, bool paused);
+bool hwed_policy_manual_pause(struct hwed_policy *p);
+void hwed_policy_set_idle_pause(struct hwed_policy *p, bool paused);
+bool hwed_policy_idle_pause(struct hwed_policy *p);

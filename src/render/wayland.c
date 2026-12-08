@@ -23,24 +23,24 @@ struct pending_output {
     struct pending_output *next;
 };
 
-struct owe_wayland {
+struct hwe_wayland {
     struct wl_display *display;
     struct wl_registry *registry;
     struct wl_compositor *compositor;
     struct zwlr_layer_shell_v1 *layer_shell;
     struct wp_viewporter *viewporter;
     struct wp_fractional_scale_manager_v1 *fractional_scale;
-    struct owe_egl *egl;
-    owe_output_t *outputs;
+    struct hwe_egl *egl;
+    hwe_output_t *outputs;
     int output_count;
     bool registry_ready;
     struct pending_output *pending_outputs;
 };
 
-static void output_free(struct owe_wayland *wl, owe_output_t *out);
-static void output_attach_egl(struct owe_wayland *wl, owe_output_t *out);
+static void output_free(struct hwe_wayland *wl, hwe_output_t *out);
+static void output_attach_egl(struct hwe_wayland *wl, hwe_output_t *out);
 
-void owe_output_buffer_size(const owe_output_t *out, int *w, int *h) {
+void hwe_output_buffer_size(const hwe_output_t *out, int *w, int *h) {
     int scale120 = out->scale > 0 ? out->scale * 120 : 120;
     if (out->fractional && out->preferred_scale > 0) {
         scale120 = out->preferred_scale;
@@ -53,8 +53,8 @@ void owe_output_buffer_size(const owe_output_t *out, int *w, int *h) {
     }
 }
 
-static void output_update_size(owe_output_t *out) {
-    owe_output_buffer_size(out, &out->buffer_w, &out->buffer_h);
+static void output_update_size(hwe_output_t *out) {
+    hwe_output_buffer_size(out, &out->buffer_w, &out->buffer_h);
     if (out->fractional && out->viewport && out->width > 0 && out->height > 0) {
         wp_viewport_set_destination(out->viewport, out->width, out->height);
     }
@@ -79,7 +79,7 @@ static void output_geometry(void *data, struct wl_output *wl_output, int32_t x, 
 
 static void output_mode(void *data, struct wl_output *wl_output, uint32_t flags, int32_t width,
                         int32_t height, int32_t refresh) {
-    owe_output_t *out = data;
+    hwe_output_t *out = data;
     (void)wl_output;
     (void)refresh;
     /* Layer configure events provide logical dimensions. Output modes are physical. */
@@ -95,11 +95,11 @@ static void output_done(void *data, struct wl_output *wl_output) {
 }
 
 static void output_scale(void *data, struct wl_output *wl_output, int32_t factor) {
-    owe_output_t *out = data;
+    hwe_output_t *out = data;
     (void)wl_output;
     if (factor > 0 && factor != out->scale) {
         out->scale = factor;
-        OWE_INFO("output %s scale %d", out->name, factor);
+        HWE_INFO("output %s scale %d", out->name, factor);
         if (out->fractional) {
             return;
         }
@@ -108,22 +108,22 @@ static void output_scale(void *data, struct wl_output *wl_output, int32_t factor
         }
         output_update_size(out);
         out->frame_pending = 1;
-        owe_app_request_render();
+        hwe_app_request_render();
     }
 }
 
 static void fractional_preferred_scale(void *data, struct wp_fractional_scale_v1 *fractional,
                                        uint32_t scale) {
-    owe_output_t *out = data;
+    hwe_output_t *out = data;
     (void)fractional;
     if (scale == 0 || (int32_t)scale == out->preferred_scale) {
         return;
     }
     out->preferred_scale = (int32_t)scale;
     output_update_size(out);
-    OWE_INFO("output %s preferred scale %d/120", out->name, out->preferred_scale);
+    HWE_INFO("output %s preferred scale %d/120", out->name, out->preferred_scale);
     out->frame_pending = 1;
-    owe_app_request_render();
+    hwe_app_request_render();
 }
 
 static const struct wp_fractional_scale_v1_listener fractional_listener = {
@@ -131,11 +131,11 @@ static const struct wp_fractional_scale_v1_listener fractional_listener = {
 };
 
 static void output_name(void *data, struct wl_output *wl_output, const char *name) {
-    owe_output_t *out = data;
+    hwe_output_t *out = data;
     (void)wl_output;
     if (name && *name && strcmp(out->name, name) != 0) {
         snprintf(out->name, sizeof(out->name), "%s", name);
-        owe_drm_connector_close(&out->drm_conn);
+        hwe_drm_connector_close(&out->drm_conn);
         out->drm_checked_ms = 0;
     }
 }
@@ -157,7 +157,7 @@ static const struct wl_output_listener output_listener = {
 
 static void layer_configure(void *data, struct zwlr_layer_surface_v1 *surface, uint32_t serial,
                             uint32_t width, uint32_t height) {
-    owe_output_t *out = data;
+    hwe_output_t *out = data;
     if (width > 0) {
         out->width = (int32_t)width;
     }
@@ -166,7 +166,7 @@ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *surface, u
     }
     out->frame_ready = 1;
     output_update_size(out);
-    OWE_DEBUG("layer configure %s %dx%d buffer %dx%d", out->name, out->width, out->height,
+    HWE_DEBUG("layer configure %s %dx%d buffer %dx%d", out->name, out->width, out->height,
               out->buffer_w, out->buffer_h);
     zwlr_layer_surface_v1_ack_configure(surface, serial);
     if (!out->configured) {
@@ -174,19 +174,19 @@ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *surface, u
         out->frame_pending = 1;
         output_attach_egl(out->owner, out);
         if (out->egl_surface) {
-            owe_app_request_render();
+            hwe_app_request_render();
         }
     } else {
         out->frame_pending = 1;
         output_attach_egl(out->owner, out);
-        owe_app_request_render();
+        hwe_app_request_render();
     }
 }
 
 static void layer_closed(void *data, struct zwlr_layer_surface_v1 *surface) {
-    owe_output_t *out = data;
+    hwe_output_t *out = data;
     (void)surface;
-    OWE_WARN("layer surface closed for output %s", out->name);
+    HWE_WARN("layer surface closed for output %s", out->name);
     output_free(out->owner, out);
 }
 
@@ -202,7 +202,7 @@ static const struct wl_callback_listener frame_listener = {
 };
 
 static void frame_done(void *data, struct wl_callback *cb, uint32_t time) {
-    owe_output_t *out = data;
+    hwe_output_t *out = data;
     (void)time;
     wl_callback_destroy(cb);
     out->frame_callback = NULL;
@@ -215,8 +215,8 @@ static void frame_done(void *data, struct wl_callback *cb, uint32_t time) {
     }
 }
 
-static owe_output_t *output_new(struct owe_wayland *wl, struct wl_output *wl_output, uint32_t name) {
-    owe_output_t *out = calloc(1, sizeof(*out));
+static hwe_output_t *output_new(struct hwe_wayland *wl, struct wl_output *wl_output, uint32_t name) {
+    hwe_output_t *out = calloc(1, sizeof(*out));
     struct wl_region *region;
     if (!out) {
         wl_output_destroy(wl_output);
@@ -247,7 +247,7 @@ static owe_output_t *output_new(struct owe_wayland *wl, struct wl_output *wl_out
     }
     out->layer = zwlr_layer_shell_v1_get_layer_surface(wl->layer_shell, out->surface, wl_output,
                                                        ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND,
-                                                       "owe-background");
+                                                       "hwe-background");
     if (!out->layer) goto fail;
     zwlr_layer_surface_v1_add_listener(out->layer, &layer_listener, out);
     zwlr_layer_surface_v1_set_size(out->layer, 0, 0);
@@ -273,10 +273,10 @@ fail:
     return NULL;
 }
 
-static void output_free(struct owe_wayland *wl, owe_output_t *out) {
-    owe_app_t *app = owe_app_get();
-    struct owe_egl *egl = (wl && wl->egl) ? wl->egl : (app ? app->egl : NULL);
-    owe_output_t **link;
+static void output_free(struct hwe_wayland *wl, hwe_output_t *out) {
+    hwe_app_t *app = hwe_app_get();
+    struct hwe_egl *egl = (wl && wl->egl) ? wl->egl : (app ? app->egl : NULL);
+    hwe_output_t **link;
     if (out->frame_callback) wl_callback_destroy(out->frame_callback);
     if (out->fractional) {
         wp_fractional_scale_v1_destroy(out->fractional);
@@ -285,7 +285,7 @@ static void output_free(struct owe_wayland *wl, owe_output_t *out) {
         wp_viewport_destroy(out->viewport);
     }
     if (egl) {
-        owe_egl_destroy_output(egl, out);
+        hwe_egl_destroy_output(egl, out);
     }
     if (out->egl_window) {
         wl_egl_window_destroy(out->egl_window);
@@ -299,7 +299,7 @@ static void output_free(struct owe_wayland *wl, owe_output_t *out) {
     if (out->wl_output) {
         wl_output_destroy(out->wl_output);
     }
-    owe_drm_connector_close(&out->drm_conn);
+    hwe_drm_connector_close(&out->drm_conn);
     for (link = &wl->outputs; *link; link = &(*link)->next) {
         if (*link == out) {
             *link = out->next;
@@ -312,7 +312,7 @@ static void output_free(struct owe_wayland *wl, owe_output_t *out) {
 
 static void registry_global(void *data, struct wl_registry *registry, uint32_t name,
                             const char *interface, uint32_t version) {
-    struct owe_wayland *wl = data;
+    struct hwe_wayland *wl = data;
     if (strcmp(interface, wl_compositor_interface.name) == 0) {
         if (version >= 3) {
             wl->compositor = wl_registry_bind(registry, name, &wl_compositor_interface,
@@ -340,7 +340,7 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
 }
 
 /* Bind all initial globals before the output surfaces use optional protocols. */
-static void create_pending_outputs(struct owe_wayland *wl) {
+static void create_pending_outputs(struct hwe_wayland *wl) {
     wl->registry_ready = true;
     while (wl->pending_outputs) {
         struct pending_output *pending = wl->pending_outputs;
@@ -353,7 +353,7 @@ static void create_pending_outputs(struct owe_wayland *wl) {
 }
 
 static void registry_global_remove(void *data, struct wl_registry *registry, uint32_t name) {
-    struct owe_wayland *wl = data;
+    struct hwe_wayland *wl = data;
     (void)registry;
     for (struct pending_output **link = &wl->pending_outputs; *link; link = &(*link)->next) {
         if ((*link)->name == name) {
@@ -363,7 +363,7 @@ static void registry_global_remove(void *data, struct wl_registry *registry, uin
             return;
         }
     }
-    for (owe_output_t *out = wl->outputs; out; out = out->next) {
+    for (hwe_output_t *out = wl->outputs; out; out = out->next) {
         if (out->registry_name == name) {
             output_free(wl, out);
             break;
@@ -376,36 +376,36 @@ static const struct wl_registry_listener registry_listener = {
     .global_remove = registry_global_remove,
 };
 
-struct owe_wayland *owe_wayland_new(void) {
-    struct owe_wayland *wl = calloc(1, sizeof(*wl));
+struct hwe_wayland *hwe_wayland_new(void) {
+    struct hwe_wayland *wl = calloc(1, sizeof(*wl));
     if (!wl) {
         return NULL;
     }
     wl->display = wl_display_connect(NULL);
     if (!wl->display) {
-        OWE_ERROR("wl_display_connect failed");
+        HWE_ERROR("wl_display_connect failed");
         free(wl);
         return NULL;
     }
     wl->registry = wl_display_get_registry(wl->display);
     wl_registry_add_listener(wl->registry, &registry_listener, wl);
     if (wl_display_roundtrip(wl->display) < 0 || !wl->compositor || !wl->layer_shell) {
-        OWE_ERROR("compositor lacks wl_compositor or wlr-layer-shell");
-        owe_wayland_free(wl);
+        HWE_ERROR("compositor lacks wl_compositor or wlr-layer-shell");
+        hwe_wayland_free(wl);
         return NULL;
     }
     create_pending_outputs(wl);
     if (wl_display_roundtrip(wl->display) < 0) {
-        owe_wayland_free(wl);
+        hwe_wayland_free(wl);
         return NULL;
     }
-    OWE_INFO("wayland ready, outputs=%d", wl->output_count);
+    HWE_INFO("wayland ready, outputs=%d", wl->output_count);
     return wl;
 }
 
-void owe_wayland_destroy_outputs(struct owe_wayland *wl) {
-    owe_output_t *out;
-    owe_output_t *next;
+void hwe_wayland_destroy_outputs(struct hwe_wayland *wl) {
+    hwe_output_t *out;
+    hwe_output_t *next;
     if (!wl) {
         return;
     }
@@ -420,9 +420,9 @@ void owe_wayland_destroy_outputs(struct owe_wayland *wl) {
     }
 }
 
-void owe_wayland_free(struct owe_wayland *wl) {
+void hwe_wayland_free(struct hwe_wayland *wl) {
     if (!wl) return;
-    owe_wayland_destroy_outputs(wl);
+    hwe_wayland_destroy_outputs(wl);
     if (wl->fractional_scale) {
         wp_fractional_scale_manager_v1_destroy(wl->fractional_scale);
     }
@@ -444,7 +444,7 @@ void owe_wayland_free(struct owe_wayland *wl) {
     free(wl);
 }
 
-void owe_wayland_set_egl(struct owe_wayland *wl, struct owe_egl *egl) {
+void hwe_wayland_set_egl(struct hwe_wayland *wl, struct hwe_egl *egl) {
     if (wl) {
         wl->egl = egl;
     }
@@ -454,9 +454,9 @@ void owe_wayland_set_egl(struct owe_wayland *wl, struct owe_egl *egl) {
  * the output's real size. Creating them at a 64x64 placeholder lets
  * egl-wayland v1 latch the first frame to 64x64 and makes egl-wayland2
  * allocate and immediately discard a 64x64 buffer. */
-static void output_attach_egl(struct owe_wayland *wl, owe_output_t *out) {
-    owe_app_t *app = owe_app_get();
-    struct owe_egl *egl;
+static void output_attach_egl(struct hwe_wayland *wl, hwe_output_t *out) {
+    hwe_app_t *app = hwe_app_get();
+    struct hwe_egl *egl;
     int w = 0;
     int h = 0;
     if (!wl || !out || !out->configured || out->egl_surface) {
@@ -466,14 +466,14 @@ static void output_attach_egl(struct owe_wayland *wl, owe_output_t *out) {
     if (!egl) {
         return;
     }
-    owe_output_buffer_size(out, &w, &h);
+    hwe_output_buffer_size(out, &w, &h);
     if (w <= 0 || h <= 0) {
         return;
     }
     if (!out->egl_window) {
         out->egl_window = wl_egl_window_create(out->surface, w, h);
         if (!out->egl_window) {
-            OWE_ERROR("wl_egl_window_create failed for output %s", out->name);
+            HWE_ERROR("wl_egl_window_create failed for output %s", out->name);
             return;
         }
         out->egl_w = w;
@@ -483,13 +483,13 @@ static void output_attach_egl(struct owe_wayland *wl, owe_output_t *out) {
         out->egl_w = w;
         out->egl_h = h;
     }
-    out->egl_surface = owe_egl_create_window_surface(egl, out->egl_window);
+    out->egl_surface = hwe_egl_create_window_surface(egl, out->egl_window);
     if (out->egl_surface) {
-        OWE_INFO("egl surface attached for output %s (%dx%d@%d)", out->name, out->width,
+        HWE_INFO("egl surface attached for output %s (%dx%d@%d)", out->name, out->width,
                  out->height, out->scale);
         out->frame_pending = 1;
     } else {
-        OWE_ERROR("egl surface attach failed for output %s", out->name);
+        HWE_ERROR("egl surface attach failed for output %s", out->name);
         wl_egl_window_destroy(out->egl_window);
         out->egl_window = NULL;
         out->egl_w = 0;
@@ -497,8 +497,8 @@ static void output_attach_egl(struct owe_wayland *wl, owe_output_t *out) {
     }
 }
 
-void owe_wayland_attach_egl(struct owe_wayland *wl, struct owe_egl *egl) {
-    owe_output_t *out;
+void hwe_wayland_attach_egl(struct hwe_wayland *wl, struct hwe_egl *egl) {
+    hwe_output_t *out;
     if (!wl || !egl) {
         return;
     }
@@ -508,15 +508,15 @@ void owe_wayland_attach_egl(struct owe_wayland *wl, struct owe_egl *egl) {
     }
 }
 
-struct wl_display *owe_wayland_display(struct owe_wayland *wl) {
+struct wl_display *hwe_wayland_display(struct hwe_wayland *wl) {
     return wl ? wl->display : NULL;
 }
 
-int owe_wayland_fd(struct owe_wayland *wl) {
+int hwe_wayland_fd(struct hwe_wayland *wl) {
     return wl && wl->display ? wl_display_get_fd(wl->display) : -1;
 }
 
-int owe_wayland_dispatch(struct owe_wayland *wl) {
+int hwe_wayland_dispatch(struct hwe_wayland *wl) {
     if (!wl || !wl->display) {
         return -1;
     }
@@ -535,14 +535,14 @@ int owe_wayland_dispatch(struct owe_wayland *wl) {
     return 0;
 }
 
-int owe_wayland_dispatch_pending(struct owe_wayland *wl) {
+int hwe_wayland_dispatch_pending(struct hwe_wayland *wl) {
     return wl ? wl_display_dispatch_pending(wl->display) : -1;
 }
 
 /* Arm libwayland's read queue before poll(). Returns 0 when ready to poll,
  * 1 when queued events were dispatched (caller should re-render before sleeping),
  * and -1 on display error. */
-int owe_wayland_prepare_read(struct owe_wayland *wl, bool *want_write) {
+int hwe_wayland_prepare_read(struct hwe_wayland *wl, bool *want_write) {
     bool dispatched = false;
     if (!wl || !wl->display) {
         return -1;
@@ -569,13 +569,13 @@ int owe_wayland_prepare_read(struct owe_wayland *wl, bool *want_write) {
     return 0;
 }
 
-void owe_wayland_cancel_read(struct owe_wayland *wl) {
+void hwe_wayland_cancel_read(struct hwe_wayland *wl) {
     if (wl && wl->display) {
         wl_display_cancel_read(wl->display);
     }
 }
 
-int owe_wayland_finish_read(struct owe_wayland *wl, bool readable, bool writable) {
+int hwe_wayland_finish_read(struct hwe_wayland *wl, bool readable, bool writable) {
     if (!wl || !wl->display) {
         return -1;
     }
@@ -592,15 +592,15 @@ int owe_wayland_finish_read(struct owe_wayland *wl, bool readable, bool writable
     return wl_display_dispatch_pending(wl->display) < 0 ? -1 : 0;
 }
 
-void owe_wayland_flush(struct owe_wayland *wl) {
+void hwe_wayland_flush(struct hwe_wayland *wl) {
     if (wl && wl->display) {
         wl_display_flush(wl->display);
     }
 }
 
-void owe_wayland_request_render(void *opaque) {
-    struct owe_wayland *wl = opaque ? opaque : (owe_app_get() ? owe_app_get()->wl : NULL);
-    owe_output_t *out;
+void hwe_wayland_request_render(void *opaque) {
+    struct hwe_wayland *wl = opaque ? opaque : (hwe_app_get() ? hwe_app_get()->wl : NULL);
+    hwe_output_t *out;
     if (!wl) {
         return;
     }
@@ -619,13 +619,13 @@ static int64_t now_ms(void) {
  * blocks in poll while nothing consumes buffers, which stalls the whole
  * event loop until the screen returns. The state is re-read once per frame
  * interval so the first frame after a blank is not swapped. */
-static bool output_drm_off(owe_output_t *out) {
+static bool output_drm_off(hwe_output_t *out) {
     int64_t now = now_ms();
     if (now - out->drm_checked_ms > 20) {
-        bool off = owe_drm_connector_state_cached("/sys/class/drm", out->name, &out->drm_conn,
+        bool off = hwe_drm_connector_state_cached("/sys/class/drm", out->name, &out->drm_conn,
                                                   now) == 1;
         if (off != (out->drm_off != 0)) {
-            OWE_INFO("output %s dpms %s", out->name, off ? "off" : "on");
+            HWE_INFO("output %s dpms %s", out->name, off ? "off" : "on");
         }
         out->drm_off = off;
         out->drm_checked_ms = now;
@@ -633,8 +633,8 @@ static bool output_drm_off(owe_output_t *out) {
     return out->drm_off != 0;
 }
 
-void owe_wayland_set_skipped(struct owe_wayland *wl, const char *names) {
-    owe_output_t *out;
+void hwe_wayland_set_skipped(struct hwe_wayland *wl, const char *names) {
+    hwe_output_t *out;
     bool changed = false;
     if (!wl) {
         return;
@@ -662,12 +662,12 @@ void owe_wayland_set_skipped(struct owe_wayland *wl, const char *names) {
         }
     }
     if (changed) {
-        owe_app_request_render();
+        hwe_app_request_render();
     }
 }
 
-void owe_wayland_skipped_list(struct owe_wayland *wl, char *out, size_t out_len) {
-    owe_output_t *item;
+void hwe_wayland_skipped_list(struct hwe_wayland *wl, char *out, size_t out_len) {
+    hwe_output_t *item;
     size_t used = 0;
     if (!out || out_len < 2) {
         return;
@@ -689,7 +689,7 @@ void owe_wayland_skipped_list(struct owe_wayland *wl, char *out, size_t out_len)
  * skip what is below the surface and draw it without blending. The surface
  * keeps its alpha channel for still fades. A NULL region marks no pixel as
  * opaque. The commit after this call applies the region. */
-static void output_set_opaque(owe_output_t *out, bool opaque) {
+static void output_set_opaque(hwe_output_t *out, bool opaque) {
     struct wl_compositor *compositor = out->owner ? out->owner->compositor : NULL;
     struct wl_region *region = NULL;
     if (out->opaque == opaque &&
@@ -704,42 +704,42 @@ static void output_set_opaque(owe_output_t *out, bool opaque) {
         }
         wl_surface_set_opaque_region(out->surface, region);
         if (region) wl_region_destroy(region);
-        OWE_INFO("opaque region %s for %s", opaque ? "on" : "off", out->name);
+        HWE_INFO("opaque region %s for %s", opaque ? "on" : "off", out->name);
     }
     out->opaque = opaque;
     out->opaque_w = out->width;
     out->opaque_h = out->height;
 }
 
-void owe_wayland_render_pending(struct owe_wayland *wl) {
-    owe_app_t *app;
-    owe_output_t *out;
+void hwe_wayland_render_pending(struct hwe_wayland *wl) {
+    hwe_app_t *app;
+    hwe_output_t *out;
     int want_video = 0;
     int rendered_video = 0;
     bool rendered_transition = false;
     if (!wl) {
         return;
     }
-    app = owe_app_get();
+    app = hwe_app_get();
     if (!app || !app->egl) {
         return;
     }
     if (app->preparing) {
-        owe_wayland_flush(wl);
+        hwe_wayland_flush(wl);
         return;
     }
     /* Keep the last buffer until the outgoing image can cover video startup. */
-    if (owe_mpv_has_video(app->mpv) && owe_still_transition_waiting(app->transition)) {
-        owe_wayland_flush(wl);
+    if (hwe_mpv_has_video(app->mpv) && hwe_still_transition_waiting(app->transition)) {
+        hwe_wayland_flush(wl);
         return;
     }
-    want_video = app->mpv && owe_mpv_has_video(app->mpv) && !app->paused;
+    want_video = app->mpv && hwe_mpv_has_video(app->mpv) && !app->paused;
     {
-        int need_frame_cb = (app->still && owe_still_has_image(app->still) &&
-                             owe_still_needs_frames(app->still)) ||
+        int need_frame_cb = (app->still && hwe_still_has_image(app->still) &&
+                             hwe_still_needs_frames(app->still)) ||
                             (!app->intro_waiting && app->transition &&
-                             owe_still_has_image(app->transition) &&
-                             owe_still_needs_frames(app->transition));
+                             hwe_still_has_image(app->transition) &&
+                             hwe_still_needs_frames(app->transition));
         for (out = wl->outputs; out; out = out->next) {
             struct wl_callback *cb;
             bool video_drawn = false;
@@ -757,43 +757,43 @@ void owe_wayland_render_pending(struct owe_wayland *wl) {
             }
             out->frame_pending = 0;
             if (app->intro_waiting && app->transition &&
-                owe_still_has_image(app->transition)) {
-                owe_still_render_opaque(app->transition, out);
-                opaque = owe_still_opaque(app->transition);
-            } else if (want_video && !owe_mpv_has_frame(app->mpv)) {
+                hwe_still_has_image(app->transition)) {
+                hwe_still_render_opaque(app->transition, out);
+                opaque = hwe_still_opaque(app->transition);
+            } else if (want_video && !hwe_mpv_has_frame(app->mpv)) {
                 /* Until mpv has decoded a frame, drawing the video renders
                  * black. Hold the outgoing still, or leave the surface as it
                  * is: a new one stays unmapped over the shell's still. */
-                if (app->transition && owe_still_has_image(app->transition)) {
-                    owe_still_render_opaque(app->transition, out);
-                    opaque = owe_still_opaque(app->transition);
+                if (app->transition && hwe_still_has_image(app->transition)) {
+                    hwe_still_render_opaque(app->transition, out);
+                    opaque = hwe_still_opaque(app->transition);
                 } else {
                     out->frame_pending = 1;
                     continue;
                 }
             } else if (want_video) {
-                owe_mpv_render_output(app->mpv, out);
+                hwe_mpv_render_output(app->mpv, out);
                 video_drawn = true;
-            } else if (app->still && owe_still_has_image(app->still)) {
-                fading = !owe_still_render_output(app->still, out);
-                opaque = !fading && owe_still_opaque(app->still) && !owe_still_fades_out(app->still);
-            } else if (app->mpv && owe_mpv_has_video(app->mpv)) {
-                owe_mpv_render_output(app->mpv, out);
+            } else if (app->still && hwe_still_has_image(app->still)) {
+                fading = !hwe_still_render_output(app->still, out);
+                opaque = !fading && hwe_still_opaque(app->still) && !hwe_still_fades_out(app->still);
+            } else if (app->mpv && hwe_mpv_has_video(app->mpv)) {
+                hwe_mpv_render_output(app->mpv, out);
                 video_drawn = true;
-            } else if (app->transition && owe_still_has_image(app->transition)) {
+            } else if (app->transition && hwe_still_has_image(app->transition)) {
                 /* The prepared outgoing still is the renderer's first buffer
                  * while the intro decoder is still producing its first frame. */
-                owe_still_render_opaque(app->transition, out);
-                opaque = owe_still_opaque(app->transition);
+                hwe_still_render_opaque(app->transition, out);
+                opaque = hwe_still_opaque(app->transition);
             } else if (out->swaps == 0) {
                 /* Leave a new surface unmapped until it has content. A black
                  * first buffer would fade in over the shell's still. */
                 continue;
             } else {
-                owe_egl_clear_output(app->egl, out, 0.0f, 0.0f, 0.0f, 1.0f);
+                hwe_egl_clear_output(app->egl, out, 0.0f, 0.0f, 0.0f, 1.0f);
             }
-            if (video_drawn && owe_still_has_image(app->transition)) {
-                fading = !owe_still_render_overlay(app->transition, out);
+            if (video_drawn && hwe_still_has_image(app->transition)) {
+                fading = !hwe_still_render_overlay(app->transition, out);
                 transition_drawn = true;
             }
             out->fading = fading;
@@ -819,7 +819,7 @@ void owe_wayland_render_pending(struct owe_wayland *wl) {
                 out->frame_ready = 0;
             }
             output_set_opaque(out, opaque);
-            if (owe_egl_swap_output(app->egl, out) != 0) {
+            if (hwe_egl_swap_output(app->egl, out) != 0) {
                 out->swap_failures++;
                 /* A failed swap cannot deliver the callback that gates the next frame. */
                 if (out->frame_callback) wl_callback_destroy(out->frame_callback);
@@ -832,27 +832,27 @@ void owe_wayland_render_pending(struct owe_wayland *wl) {
             /* Only a frame that shows the intro on this screen counts: video
              * with no outgoing still left over it, faded out or held. */
             if (video_drawn && (!transition_drawn ||
-                                (!fading && owe_still_fades_out(app->transition) &&
-                                 !owe_still_held(app->transition)))) {
+                                (!fading && hwe_still_fades_out(app->transition) &&
+                                 !hwe_still_held(app->transition)))) {
                 out->intro_swaps++;
             }
             if (video_drawn) rendered_video = 1;
             if (transition_drawn) rendered_transition = true;
         }
-        if (want_video && rendered_video) owe_mpv_report_swap(app->mpv);
+        if (want_video && rendered_video) hwe_mpv_report_swap(app->mpv);
     }
-    if (rendered_transition && owe_still_has_image(app->transition) &&
-        owe_still_fade_done(app->transition) && owe_still_fades_out(app->transition)) {
-        owe_egl_make_current(app->egl);
-        owe_still_unload(app->transition);
+    if (rendered_transition && hwe_still_has_image(app->transition) &&
+        hwe_still_fade_done(app->transition) && hwe_still_fades_out(app->transition)) {
+        hwe_egl_make_current(app->egl);
+        hwe_still_unload(app->transition);
         /* Outputs can finish at different times, including while video is paused. */
-        owe_wayland_request_render(wl);
+        hwe_wayland_request_render(wl);
     }
     wl_display_flush(wl->display);
 }
 
-bool owe_wayland_has_pending_retry(struct owe_wayland *wl) {
-    owe_output_t *out;
+bool hwe_wayland_has_pending_retry(struct hwe_wayland *wl) {
+    hwe_output_t *out;
     for (out = wl ? wl->outputs : NULL; out; out = out->next) {
         if (out->configured && out->egl_surface && out->frame_pending &&
             out->frame_ready && !out->skip_render) {
@@ -862,20 +862,20 @@ bool owe_wayland_has_pending_retry(struct owe_wayland *wl) {
     return false;
 }
 
-owe_output_t *owe_wayland_outputs(struct owe_wayland *wl) {
+hwe_output_t *hwe_wayland_outputs(struct hwe_wayland *wl) {
     return wl ? wl->outputs : NULL;
 }
 
-int owe_wayland_output_count(struct owe_wayland *wl) {
+int hwe_wayland_output_count(struct hwe_wayland *wl) {
     return wl ? wl->output_count : 0;
 }
 
-void owe_wayland_mark_intro(struct owe_wayland *wl) {
-    for (owe_output_t *out = wl ? wl->outputs : NULL; out; out = out->next) out->intro_swaps = 0;
+void hwe_wayland_mark_intro(struct hwe_wayland *wl) {
+    for (hwe_output_t *out = wl ? wl->outputs : NULL; out; out = out->next) out->intro_swaps = 0;
 }
 
-void owe_wayland_outputs_max_size(struct owe_wayland *wl, int *w, int *h) {
-    owe_output_t *out;
+void hwe_wayland_outputs_max_size(struct hwe_wayland *wl, int *w, int *h) {
+    hwe_output_t *out;
     int mw = 0;
     int mh = 0;
     if (!wl) {

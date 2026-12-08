@@ -1,4 +1,4 @@
-module Owe.LockFeed
-plugin owe_lockfeed
-classname OweLockFeedPlugin
+module Hwe.LockFeed
+plugin hwe_lockfeed
+classname HweLockFeedPlugin
 depends QtQuick

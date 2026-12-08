@@ -10,7 +10,7 @@ daemon_sources = files(
   'shell.c',
 )
 
-owed = executable('owed',
+hwed = executable('hwed',
   daemon_sources + common_sources + yyjson_sources,
   include_directories : [common_inc, yyjson_inc],
   dependencies : [wayland_client, libsystemd_dep, threads_dep],

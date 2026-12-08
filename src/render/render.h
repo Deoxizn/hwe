@@ -2,21 +2,21 @@
 
 #include <stdbool.h>
 
-struct owe_wayland;
-struct owe_egl;
-struct owe_mpv;
-struct owe_still;
-struct owe_render_ipc;
-struct owe_feed;
+struct hwe_wayland;
+struct hwe_egl;
+struct hwe_mpv;
+struct hwe_still;
+struct hwe_render_ipc;
+struct hwe_feed;
 
-typedef struct owe_app {
-    struct owe_wayland *wl;
-    struct owe_egl *egl;
-    struct owe_mpv *mpv;
-    struct owe_still *still;
-    struct owe_still *transition;
-    struct owe_render_ipc *ipc;
-    struct owe_feed *feed;
+typedef struct hwe_app {
+    struct hwe_wayland *wl;
+    struct hwe_egl *egl;
+    struct hwe_mpv *mpv;
+    struct hwe_still *still;
+    struct hwe_still *transition;
+    struct hwe_render_ipc *ipc;
+    struct hwe_feed *feed;
     bool running;
     bool paused;
     bool feeding;
@@ -26,9 +26,9 @@ typedef struct owe_app {
     int fade_ms;
     char current_path[4096];
     char current_kind[16];
-} owe_app_t;
+} hwe_app_t;
 
-owe_app_t *owe_app_get(void);
+hwe_app_t *hwe_app_get(void);
 
-void owe_app_request_render(void);
-void owe_app_on_outputs_changed(void);
+void hwe_app_request_render(void);
+void hwe_app_on_outputs_changed(void);

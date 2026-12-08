@@ -1,39 +1,52 @@
-# owe — high-performance wallpaper engine for Omarchy
+# hwe — Hexciri Wallpaper Engine
 
-`owe` plays video files, `GIF`, and still images as the Hyprland background.
+HWE is a fork of [OWE](https://github.com/omacom/owe) (`omacom/owe` v0.2.21),
+ported to Hexciri. Version `0.2.21+hwe.1`.
+
+Clean break: there is no `owe` compatibility. The binaries are `hwe`,
+`hwed`, `hwe-render`, and `hwe-idle`; the config lives in
+`~/.config/hwe/`; sockets live under `$XDG_RUNTIME_DIR/hwe/`. Scripts that
+called `owe` will not work against HWE.
+
+All background videos play muted, always. There is no unmute option:
+a wallpaper is not a video player.
+
+`hwe` plays video files, `GIF`, and still images as the Hyprland background.
 Video containers include `mp4`, `mkv`, `webm`, `mov`, `avi`, `mpeg`, `ts`, `wmv`, `flv`, `ogv`, and `3gp`.
-It joins the Omarchy theme switch through existing contracts only.
-It changes no packaged Omarchy file.
+It joins the Hexciri theme switch through existing contracts only.
+It changes no packaged Hexciri file.
+
+The `hwe next` command was dropped in the fork: Hexciri has no
+`hexciri-theme-bg-next` helper (only `hexciri-theme-bg-generate`).
 
 > This project is experimental. **Use it at your own risk.**
 > See the [performance follow-up document](docs/performance-follow-up.md) for known issues and incomplete checks.
 
 ## Binaries
 
-- `owed` — policy daemon. It watches the background symlink, tracks Hyprland,
+- `hwed` — policy daemon. It watches the background symlink, tracks Hyprland,
   lock, idle, DPMS, and battery state, and commands the renderer.
-- `owe-render` — C renderer. It owns all layer-shell surfaces while a
+- `hwe-render` — C renderer. It owns all layer-shell surfaces while a
   moving background plays. It decodes video once through `libmpv` with
   hardware decode and draws N outputs. It draws a poster still as a
   static GL texture only in battery poster mode. The daemon stops it
   while a still background shows and gives the layer back to the shell.
-- `owe` — CLI. It controls every daemon and renderer function.
-- `owe-idle` — hypridle helper. It pauses on idle and resumes on activity.
+- `hwe` — CLI. It controls every daemon and renderer function.
+- `hwe-idle` — hypridle helper. It pauses on idle and resumes on activity.
 
 ## Install
 
-From the Omarchy Package Repository (OPR):
+Build from source with `packaging/install.sh` (no package-repository
+entry exists for HWE; Hexciri delivers it with an update unit):
 
 ```bash
-omarchy pkg add owe
-systemctl --user enable --now owed.service
+./packaging/install.sh
+systemctl --user enable --now hwed.service
 ```
 
-To install the optional theme hook, run:
-
-```bash
-omarchy hook install theme-set /usr/share/owe/10-owe-sync
-```
+The theme-set hook (`hooks/theme-set.d/10-hwe-sync`) is not installed by
+the script: Hexciri has no verified hook-install CLI yet. Install it by
+hand once one exists.
 
 The daemon also watches the background symlink directly.
 A still with a theme loop beside it, `loops/<stem>.mp4` next to `<stem>.<ext>`, plays the loop in its place while Hyprland's animations are on and the machine is on AC power; the symlink keeps naming the still, and turning animations off or unplugging goes back to it.
@@ -43,51 +56,50 @@ Or build from source, as below.
 
 ## Quick start
 
-Install the build and runtime packages on Omarchy first. Packages already
+Install the build and runtime packages on Hexciri first. Packages already
 installed are skipped:
 
 ```bash
-omarchy pkg add meson ninja gcc pkgconf wayland wayland-protocols libglvnd \
+sudo pacman -S --needed meson ninja gcc pkgconf wayland wayland-protocols libglvnd \
   libepoxy mpv ffmpeg systemd-libs socat python cmake qt6-declarative
 ```
 
-Then build and install `owe`:
+Then build and install `hwe`:
 
 ```bash
 ./packaging/install.sh
-owe status
-owe set ~/Videos/loop.mp4
-owe pause
-owe resume
-owe always-animate on
+hwe status
+hwe set ~/Videos/loop.mp4
+hwe pause
+hwe resume
+hwe always-animate on
 ```
 
 ## CLI reference
 
 ```bash
-owe set <path>            # Update the Omarchy background symlink
-owe next                  # Cycle to next theme background
-owe current               # Show current background name
-owe refresh               # Re-read the background symlink now
-owe pause                 # Pause video manually
-owe resume                # Clear manual pause
-owe always-animate on|off # Force animation regardless of policy
-owe warm                  # Keep an idle decoder/GPU context ready for one minute
-owe intro-prepare <video> # Decode one intro offscreen and pause at its opening frame
-owe intro <video>         # Play a one-shot intro video and wait
-owe intro --start first-frame <video> # Start the intro on its own first frame
-owe intro --start first-frame --hold <video> # At login, hold it on its first frame until intro-play
-owe intro --start first-frame --print-shown <video> # Print shown once its first frame is on screen
-owe intro-play            # Play an intro held on its first frame
-owe status                # Daemon status as JSON
-owe config                # Effective config as JSON
-owe render-status         # Renderer status as JSON
-owe render <json>         # Send raw JSON to the renderer
-owe raw <json>            # Send raw JSON to the daemon
-owe reload-config         # Reload config.toml
-owe render-restart        # Restart the renderer process
-owe shutdown              # Stop the daemon
-owe --version             # Show the build version
+hwe set <path>            # Update the Hexciri background symlink
+hwe current               # Show current background name
+hwe refresh               # Re-read the background symlink now
+hwe pause                 # Pause video manually
+hwe resume                # Clear manual pause
+hwe always-animate on|off # Force animation regardless of policy
+hwe warm                  # Keep an idle decoder/GPU context ready for one minute
+hwe intro-prepare <video> # Decode one intro offscreen and pause at its opening frame
+hwe intro <video>         # Play a one-shot intro video and wait
+hwe intro --start first-frame <video> # Start the intro on its own first frame
+hwe intro --start first-frame --hold <video> # At login, hold it on its first frame until intro-play
+hwe intro --start first-frame --print-shown <video> # Print shown once its first frame is on screen
+hwe intro-play            # Play an intro held on its first frame
+hwe status                # Daemon status as JSON
+hwe config                # Effective config as JSON
+hwe render-status         # Renderer status as JSON
+hwe render <json>         # Send raw JSON to the renderer
+hwe raw <json>            # Send raw JSON to the daemon
+hwe reload-config         # Reload config.toml
+hwe render-restart        # Restart the renderer process
+hwe shutdown              # Stop the daemon
+hwe --version             # Show the build version
 ```
 
 The daemon accepts `--socket PATH` and `--verbose`.
@@ -96,23 +108,23 @@ The CLI accepts `--socket PATH` before the command.
 The renderer socket and lock feed socket use the daemon socket directory.
 
 ```bash
-owed --socket "$XDG_RUNTIME_DIR/owe-test/owed.sock" --verbose
-owe --socket "$XDG_RUNTIME_DIR/owe-test/owed.sock" status
+hwed --socket "$XDG_RUNTIME_DIR/hwe-test/hwed.sock" --verbose
+hwe --socket "$XDG_RUNTIME_DIR/hwe-test/hwed.sock" status
 ```
 
 One daemon can run in each runtime directory.
 An intro requires a still background and ends after 30 seconds at most.
-The daemon accepts `--prepare-intro <video>` to start an offscreen, paused decode as it starts. The systemd unit asks Omarchy for the enabled login intro; an empty or unavailable selection keeps ordinary startup. Preparation never plays the clip or consumes the login. Quickshell still starts the intro and reveals the desktop only when it is ready. While the prepared intro waits for that request, the daemon answers at once and leaves the still with the shell, which draws it by itself as it starts. When the request comes, the shell lets go of its still before the clip resumes, since its login cover hides the desktop until the intro moves, so the clip plays from its start once the shell is free to reveal it. A new background, a lost renderer, a lock or sleep, or 15 seconds without a request ends the wait, and the still is handed to the shell as usual.
+The daemon accepts `--prepare-intro <video>` to start an offscreen, paused decode as it starts. The systemd unit does not resolve a login intro (Hexciri has no `hexciri-theme-bg-boot-intro` helper), so `--prepare-intro` only takes effect when passed explicitly. Preparation never plays the clip or consumes the login. Quickshell still starts the intro and reveals the desktop only when it is ready. While the prepared intro waits for that request, the daemon answers at once and leaves the still with the shell, which draws it by itself as it starts. When the request comes, the shell lets go of its still before the clip resumes, since its login cover hides the desktop until the intro moves, so the clip plays from its start once the shell is free to reveal it. A new background, a lost renderer, a lock or sleep, or 15 seconds without a request ends the wait, and the still is handed to the shell as usual.
 
 The CLI accepts an absolute or relative intro path. `intro-prepare` warms one clip while the shell owns the still wallpaper; it never maps a preview or advances playback. A matching first-frame intro resumes that decoder, including when the theme staged a copy or renamed its directory. A changed clip falls back to an ordinary load. The prepared clip and idle context expire after one minute, and locking or sleeping releases them. After an intro the renderer unloads its media but keeps its context warm for that same window. `intro --start first-frame --refresh <video>` synchronizes the background symlink and starts playback in one request.
 An intro starts from the current still by default (`--start still`). `--start first-frame` starts it on its own first frame instead, for a shell that leaves the background empty for it.
 
 ## IPC reference
 
-Sockets live under `$XDG_RUNTIME_DIR/owe/`. One JSON message uses one line.
+Sockets live under `$XDG_RUNTIME_DIR/hwe/`. One JSON message uses one line.
 Each command gets one JSON reply line.
 
-### Daemon socket: `owed.sock`
+### Daemon socket: `hwed.sock`
 
 Commands:
 
@@ -121,16 +133,16 @@ Commands:
   and kind, job and failure state, pause state, reason, Hyprland flags,
   battery, lock, and renderer liveness.
 - `{"cmd":"config"}` — effective config values.
-- `{"cmd":"set","path":"/abs/file"}` validates a local file and atomically updates the Omarchy background symlink.
+- `{"cmd":"set","path":"/abs/file"}` validates a local file and atomically updates the Hexciri background symlink.
 - `{"cmd":"refresh"}` — re-resolve the symlink and load now. While an intro plays, a refresh that names the intro's own still file leaves it playing.
 - `{"cmd":"pause"}` — set manual pause.
 - `{"cmd":"resume"}` — clear manual pause.
 - `{"cmd":"idle-pause"}` — set idle pause. It does not clear a manual pause.
 - `{"cmd":"idle-resume"}` — clear idle pause.
 - `{"cmd":"always-animate","value":true}` — force or release animation.
-- `{"cmd":"reload-config"}` — reload `~/.config/owe/config.toml`.
+- `{"cmd":"reload-config"}` — reload `~/.config/hwe/config.toml`.
 - `{"cmd":"render-status"}` — proxy the renderer status reply.
-- `{"cmd":"render-restart"}` — restart `owe-render` and reload current media. The reply has `"starting":true` when the new renderer needs more than 7 seconds. The daemon reloads the media when that renderer creates its socket.
+- `{"cmd":"render-restart"}` — restart `hwe-render` and reload current media. The reply has `"starting":true` when the new renderer needs more than 7 seconds. The daemon reloads the media when that renderer creates its socket.
 - `{"cmd":"intro","path":"/abs/file.mp4"}` — play a one-shot intro video over a still background, muted. Reply means it started. Cancel with `intro-stop`. `"start":"first-frame"` starts it on its own first frame instead of from the still; `"start":"still"` is the default, and any other value is rejected. `"refresh":true` synchronizes the background symlink before starting. `"hold":true` keeps a prepared login intro on its first frame, paused, once the shell has let go, until `intro-play`, or for at most 3 seconds; any other intro ignores it.
 - `{"cmd":"intro-play"}` — play an intro held on its first frame.
 - `{"cmd":"intro-wait-shown"}` — reply `{"status":"ok","shown":true}` once the running intro's first frame is on screen, at once if it already is, or an error if the intro ends without one or none is running.
@@ -177,14 +189,14 @@ Reply deadlines include all fragments of a reply.
 
 ```bash
 # Status through the raw socket
-printf '{"cmd":"status"}\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/owe/owed.sock
+printf '{"cmd":"status"}\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/hwe/hwed.sock
 
 # Load a video direct on the renderer
 printf '{"cmd":"load","path":"/tmp/loop.mp4","kind":"video"}\n' \
-  | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/owe/render.sock
+  | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/hwe/render.sock
 
 # Pause through the daemon
-owe raw '{"cmd":"pause"}'
+hwe raw '{"cmd":"pause"}'
 ```
 
 ## Pause policy
@@ -193,12 +205,12 @@ By default the wallpaper keeps moving. The engine pauses only for real
 interruptions: a fullscreen window, the lock screen, monitor DPMS off,
 and sleep. Reasons in priority order:
 
-1. `manual` pause from `owe pause`.
+1. `manual` pause from `hwe pause`.
 2. `sleep` pauses playback before suspend.
 3. `dpms-off` applies when every connected monitor reports a known off state.
    Missing DRM data falls back to Hyprland state.
 4. `always-animate` bypasses the automatic pause rules below it.
-5. `idle` pause from the `owe-idle` helper.
+5. `idle` pause from the `hwe-idle` helper.
 6. `locked` follows logind or Hyprland session state.
 7. `battery` holds or replaces playback while on battery. Off by default.
    Set `battery_mode = "pause"` to hold the current frame, or
@@ -209,11 +221,11 @@ and sleep. Reasons in priority order:
 10. `occupied` applies when all active outputs have visible windows. Off by default, enable with
    `occupied_workspace = true` to save power on busy desktops.
 
-Idle pauses are optional. Wire the `owe-idle` helper into `hypridle`
-and it sets the idle pause. `owe resume` clears only the manual pause,
+Idle pauses are optional. Wire the `hwe-idle` helper into `hypridle`
+and it sets the idle pause. `hwe resume` clears only the manual pause,
 so an idle resume never releases a manual pause.
 
-To bypass automatic pause rules, run `owe always-animate on`.
+To bypass automatic pause rules, run `hwe always-animate on`.
 Manual pause, sleep and DPMS off still take precedence.
 
 A locked session can keep video moving through the muted lock feed instead
@@ -221,13 +233,13 @@ of the desktop layer. The feed honors manual pause, sleep, DPMS, idle,
 blocklist and battery pause/poster settings. The animation override bypasses
 the automatic rules, but the feed still stops for manual pause, sleep and DPMS.
 Fullscreen and occupied desktop windows do not stop the lock feed.
-A lock screen can import `Owe.LockFeed` and display a `LockFeed` item;
+A lock screen can import `Hwe.LockFeed` and display a `LockFeed` item;
 it should provide its own still fallback when the feed is inactive.
 
 ## GIF handling
 
 Each `GIF` becomes cached muted `mp4` through one `ffmpeg` pass at first
-select. Later selects serve from `~/.cache/owe/gif/`. With
+select. Later selects serve from `~/.cache/hwe/gif/`. With
 `battery_poster = true`, battery mode shows a poster frame from the
 same cache.
 
@@ -244,8 +256,8 @@ media is silent. Source files remain intact.
 
 ## Performance design
 
-- A still background does not keep the renderer. `owed` enables the shell
-  background plugin, parks `owe-render` 2 seconds later, and stops it after
+- A still background does not keep the renderer. `hwed` enables the shell
+  background plugin, parks `hwe-render` 2 seconds later, and stops it after
   1 more minute. Then only the 4 MiB daemon runs. During the switch, the
   video holds its current frame. A video or GIF starts the renderer again.
 - Video renders only when `libmpv` signals a new frame. The render rate
@@ -278,24 +290,24 @@ media is silent. Source files remain intact.
   renders. On NVIDIA's proprietary driver, it uses the CUDA interop with
   `nvdec,nvdec-copy` so libmpv does not also initialize `libva-nvidia-driver`.
   A CUDA context holds that GPU in the P2 performance state for the whole
-  process, so owe-render sets `CUDA_DISABLE_PERF_BOOST=1` at startup unless
+  process, so hwe-render sets `CUDA_DISABLE_PERF_BOOST=1` at startup unless
   the variable is already set. Drivers older than 580.105.08, and drivers
   that are not NVIDIA's, ignore it. `CUDA_DISABLE_PERF_BOOST=0`, for example
-  in an `owed.service` drop-in, restores the driver's P2 boost when a heavy
+  in an `hwed.service` drop-in, restores the driver's P2 boost when a heavy
   wallpaper stutters.
   Nouveau decodes in software, because its VA-API driver crashes the
   renderer even when video firmware is installed. Other GPUs use
-  `hwdec=auto-safe`. Override the decoder with the `OWE_HWDEC` environment
+  `hwdec=auto-safe`. Override the decoder with the `HWE_HWDEC` environment
   variable.
 - The renderer uses desktop OpenGL 3.2 or later. If the driver has no
   such context, as on some ARM SoCs, the renderer uses OpenGL ES 3.0 or later.
 - `libmpv` runs without its lua scripts. The ytdl hook, stats overlay,
   console, and the other scripts only add threads and memory. Advanced
-  mpv tuning uses `OWE_MPV_OPTIONS`, a semicolon separated list such as
+  mpv tuning uses `HWE_MPV_OPTIONS`, a semicolon separated list such as
   `demuxer-max-bytes=16MiB;hwdec-extra-frames=1`.
 - Video uses mpv's `fast` profile (`bilinear` scaling without
   `correct-downscaling`) so frames render in a single direct pass with no
-  intermediate FBOs. Set `OWE_MPV_OPTIONS="dscale=hermite;correct-downscaling=yes"`
+  intermediate FBOs. Set `HWE_MPV_OPTIONS="dscale=hermite;correct-downscaling=yes"`
   for multi-pass downscaling.
 - Stills decode once at the size the cover crop needs, upload one texture,
   and then stop the frame loop. Paused video stops the loop too.
@@ -304,7 +316,7 @@ media is silent. Source files remain intact.
   that `wl_output.scale` alone would ask for. Without the protocols the
   renderer falls back to the integer `wl_output.scale`.
 - Stills and video cover the output. Aspect ratio is preserved with a
-  center crop, like `PreserveAspectCrop` in the Omarchy shell.
+  center crop, like `PreserveAspectCrop` in the Hexciri shell.
 - The renderer returns freed large allocations to the OS. glibc keeps
   them resident by default, which inflates RSS by about 30 MiB with
   media buffers.
@@ -318,21 +330,21 @@ For a black background, follow [the diagnostic steps](docs/troubleshooting.md).
 Software decode still uses the GPU display path.
 The guide covers GPU logs, swap failures, and an optional DRM DPMS diagnostic override.
 
-`owed` supervises `owe-render`. A killed or crashed renderer is restarted
+`hwed` supervises `hwe-render`. A killed or crashed renderer is restarted
 and the current media reloads. The daemon waits up to 7 seconds for a new
-renderer and logs `owe-render ready after N ms`. A renderer that needs more
+renderer and logs `hwe-render ready after N ms`. A renderer that needs more
 time keeps running, and the daemon uses it when it creates its socket. If
 the renderer has no socket 30 seconds after its start, the daemon stops it
 and starts it again 30 seconds later. The daemon holds a `flock` on
-`$XDG_RUNTIME_DIR/owe/owed.lock`, so a second instance refuses to start.
+`$XDG_RUNTIME_DIR/hwe/hwed.lock`, so a second instance refuses to start.
 
 ## Config
 
-Copy `config/config.toml` to `~/.config/owe/config.toml` and run
-`owe reload-config`. The installer does this once and never overwrites
+Copy `config/config.toml` to `~/.config/hwe/config.toml` and run
+`hwe reload-config`. The installer does this once and never overwrites
 an existing file.
 
-The daemon uses `$XDG_CONFIG_HOME/owe/config.toml` when `XDG_CONFIG_HOME` is set.
+The daemon uses `$XDG_CONFIG_HOME/hwe/config.toml` when `XDG_CONFIG_HOME` is set.
 An invalid reload preserves the current configuration.
 The journal identifies the file and line of a syntax error.
 Unknown keys produce a warning.
@@ -362,8 +374,8 @@ Each configuration line has a limit of 510 bytes before its newline.
 To inspect the effective configuration and recent errors, run:
 
 ```bash
-owe config
-journalctl --user -u owed.service -n 100 --no-pager
+hwe config
+journalctl --user -u hwed.service -n 100 --no-pager
 ```
 
 ## Local uninstall
@@ -403,8 +415,8 @@ cmake --build build-qml
 ctest --test-dir build-qml --output-on-failure
 ```
 
-The OPR package installs the plugin to `/usr/lib/qt6/qml/Owe/LockFeed`.
-The local installer uses `~/.local/lib/qt6/qml/Owe/LockFeed`; add
+A system-wide install would place the plugin at `/usr/lib/qt6/qml/Hwe/LockFeed` (no such package exists for HWE yet).
+The local installer uses `~/.local/lib/qt6/qml/Hwe/LockFeed`; add
 `~/.local/lib/qt6/qml` to the consuming application's `QML_IMPORT_PATH`.
 Installing the module does not change the lock screen's QML layout.
 
@@ -417,8 +429,8 @@ meson setup build-sanitize -Db_sanitize=address,undefined -Db_lundef=false -Dwer
 meson test -C build-sanitize --print-errorlogs
 ```
 
-`test/owe-live-test` requires a running test daemon and a video wallpaper.
-To check live playback and IPC, run `build/test/owe-live-test`.
+`test/hwe-live-test` requires a running test daemon and a video wallpaper.
+To check live playback and IPC, run `build/test/hwe-live-test`.
 
 To build and test on arm64 and play video end to end, run:
 
@@ -427,9 +439,9 @@ test/e2e/run.sh
 ```
 
 The script builds a Debian arm64 image in Docker and mounts the source tree read-only.
-It runs both test suites, then starts a headless sway session with the real `owed`, `owe-render`, and `owe` binaries.
+It runs both test suites, then starts a headless sway session with the real `hwed`, `hwe-render`, and `hwe` binaries.
 It plays an H.264 clip and an HEVC clip and reads the output pixels with `grim`.
-It checks colors, motion, pause, the snapshot, `owe-live-test`, the switch between clips, and the shutdown.
+It checks colors, motion, pause, the snapshot, `hwe-live-test`, the switch between clips, and the shutdown.
 The playback check runs 2 times, first with desktop OpenGL and then with OpenGL ES.
 To test another platform, give it as the argument, for example `test/e2e/run.sh linux/amd64`.
 
@@ -448,9 +460,9 @@ The script boots the arm64 test image in a QEMU virtual machine with a virtio GP
 QEMU sends the guest's OpenGL calls to the host GPU through virglrenderer, so the frames come from the host GPU and not from llvmpipe.
 QEMU runs in a Docker container that gets only the GPU render node, so the host needs no QEMU packages.
 The check fails if the renderer reports llvmpipe.
-To use a render node other than `/dev/dri/renderD128`, set `OWE_E2E_RENDER_NODE`.
+To use a render node other than `/dev/dri/renderD128`, set `HWE_E2E_RENDER_NODE`.
 The script stops the virtual machine after 30 minutes and fails the check.
-To change this limit, set `OWE_E2E_VM_TIMEOUT` to a number of seconds.
+To change this limit, set `HWE_E2E_VM_TIMEOUT` to a number of seconds.
 The guest uses the virgl driver, so this run does not test ARM GPU drivers such as V3D, Panfrost, or Freedreno.
 The guest image has the virgl VA-API driver, but QEMU 11.1 does not turn on virglrenderer video decode.
 So the guest gets no decode profile and uses software decode.

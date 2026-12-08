@@ -21,8 +21,8 @@
 #include "render.h"
 #include "wayland.h"
 
-struct owe_mpv {
-    struct owe_wayland *wl;
+struct hwe_mpv {
+    struct hwe_wayland *wl;
     mpv_handle *handle;
     mpv_render_context *ctx;
     char path[4096];
@@ -52,7 +52,7 @@ struct owe_mpv {
 };
 
 static void on_mpv_wakeup(void *data) {
-    struct owe_mpv *m = data;
+    struct hwe_mpv *m = data;
     char c = 'w';
     if (!m) {
         return;
@@ -63,7 +63,7 @@ static void on_mpv_wakeup(void *data) {
 }
 
 static void on_render_update(void *data) {
-    struct owe_mpv *m = data;
+    struct hwe_mpv *m = data;
     char c = 'r';
     if (!m) {
         return;
@@ -76,7 +76,7 @@ static void on_render_update(void *data) {
 static int set_opt(mpv_handle *h, const char *k, const char *v) {
     int rc = mpv_set_option_string(h, k, v);
     if (rc < 0) {
-        OWE_WARN("mpv option %s=%s failed: %s", k, v, mpv_error_string(rc));
+        HWE_WARN("mpv option %s=%s failed: %s", k, v, mpv_error_string(rc));
         return -1;
     }
     return 0;
@@ -88,9 +88,9 @@ static void log_message(const mpv_event_log_message *message) {
     while (len && (message->text[len - 1] == '\n' || message->text[len - 1] == '\r')) len--;
     const char *prefix = message->prefix ? message->prefix : "unknown";
     if (message->log_level <= MPV_LOG_LEVEL_ERROR) {
-        OWE_ERROR("mpv %s: %.*s", prefix, (int)len, message->text);
+        HWE_ERROR("mpv %s: %.*s", prefix, (int)len, message->text);
     } else {
-        OWE_WARN("mpv %s: %.*s", prefix, (int)len, message->text);
+        HWE_WARN("mpv %s: %.*s", prefix, (int)len, message->text);
     }
 }
 
@@ -163,7 +163,7 @@ static const char *default_hwdec(const char *vendor, const char *renderer) {
 
 /* Skip unused hwdec interops at render-context creation. Software decode
  * (hwdec=no, including Nouveau) needs no interop; Intel/AMD use only VA-API;
- * default NVIDIA uses only CUDA while still letting an explicit OWE_HWDEC
+ * default NVIDIA uses only CUDA while still letting an explicit HWE_HWDEC
  * override (such as vaapi) probe other interops. */
 static const char *default_hwdec_interop(const char *vendor, const char *renderer,
                                          const char *hwdec_override) {
@@ -175,7 +175,7 @@ static const char *default_hwdec_interop(const char *vendor, const char *rendere
     return NULL;
 }
 
-/* owe-render's main sets CUDA_DISABLE_PERF_BOOST before any driver thread
+/* hwe-render's main sets CUDA_DISABLE_PERF_BOOST before any driver thread
  * starts. Announce that only when NVIDIA will create a CUDA context.
  * hwdec=no does not. A value other than 1 was chosen by the user. */
 static bool cuda_perf_boost_disabled(const char *vendor, const char *hwdec) {
@@ -188,10 +188,10 @@ static void log_cuda_perf_boost(const char *vendor, const char *hwdec) {
     if (!cuda_perf_boost_disabled(vendor, hwdec)) {
         return;
     }
-    OWE_INFO("CUDA_DISABLE_PERF_BOOST=1 is active on NVIDIA GL so a CUDA context does not pin the GPU in P2");
+    HWE_INFO("CUDA_DISABLE_PERF_BOOST=1 is active on NVIDIA GL so a CUDA context does not pin the GPU in P2");
 }
 
-/* Omarchy's NVIDIA setup sets LIBVA_DRIVER_NAME=nvidia for the session. When
+/* Hexciri's NVIDIA setup sets LIBVA_DRIVER_NAME=nvidia for the session. When
  * GL renders on the Intel or AMD GPU of a hybrid laptop, that name sends
  * VA-API to the NVIDIA GPU. Without it, libva loads the driver of the GPU
  * that renders. */
@@ -200,12 +200,12 @@ static void drop_nvidia_va_driver(const char *vendor, const char *renderer) {
     if (!vaapi_interop_only(vendor, renderer) || !driver || strcmp(driver, "nvidia") != 0) {
         return;
     }
-    OWE_INFO("GL renders on %s, so VA-API ignores LIBVA_DRIVER_NAME=nvidia", vendor);
+    HWE_INFO("GL renders on %s, so VA-API ignores LIBVA_DRIVER_NAME=nvidia", vendor);
     unsetenv("LIBVA_DRIVER_NAME");
 }
 
 static void set_extra_options(mpv_handle *h) {
-    const char *extra = getenv("OWE_MPV_OPTIONS");
+    const char *extra = getenv("HWE_MPV_OPTIONS");
     char *copy;
     char *save = NULL;
     char *token;
@@ -239,14 +239,14 @@ static GLsync GLAPIENTRY no_fence_sync(GLenum condition, GLbitfield flags) {
 }
 
 static void *get_proc_address(void *ctx, const char *name) {
-    struct owe_mpv *m = ctx;
+    struct hwe_mpv *m = ctx;
     if (m->drop_fences && strcmp(name, "glFenceSync") == 0) {
         return (void *)no_fence_sync;
     }
     return (void *)eglGetProcAddress(name);
 }
 
-static void check_fence_leak(struct owe_mpv *m) {
+static void check_fence_leak(struct hwe_mpv *m) {
     char *version = mpv_get_property_string(m->handle, "mpv-version");
     int major = -1;
     int minor = -1;
@@ -255,13 +255,13 @@ static void check_fence_leak(struct owe_mpv *m) {
     }
     if (major == 0 && (minor == 40 || minor == 41)) {
         m->drop_fences = true;
-        OWE_INFO("%s leaks a GL fence per frame, frame fences are off", version);
+        HWE_INFO("%s leaks a GL fence per frame, frame fences are off", version);
     }
     mpv_free(version);
 }
 
-struct owe_mpv *owe_mpv_new(struct owe_wayland *wl) {
-    struct owe_mpv *m;
+struct hwe_mpv *hwe_mpv_new(struct hwe_wayland *wl) {
+    struct hwe_mpv *m;
     mpv_render_param rparams[4];
     int nparams = 0;
     mpv_opengl_init_params gl_params = { .get_proc_address = get_proc_address,
@@ -295,7 +295,7 @@ struct owe_mpv *owe_mpv_new(struct owe_wayland *wl) {
     }
     mpv_request_log_messages(m->handle, "warn");
     set_opt(m->handle, "vo", "libmpv");
-    const char *hwdec_override = getenv("OWE_HWDEC");
+    const char *hwdec_override = getenv("HWE_HWDEC");
     set_opt(m->handle, "hwdec",
             hwdec_override && *hwdec_override ? hwdec_override : default_hwdec(vendor, renderer));
     /* A video wallpaper plays its audio track through the default output.
@@ -315,7 +315,7 @@ struct owe_mpv *owe_mpv_new(struct owe_wayland *wl) {
     set_opt(m->handle, "cscale", "bilinear");
     /* Keep profile=fast downscaling (bilinear, correct-downscaling=no) so
      * libmpv stays in single-pass direct mode without allocating intermediate
-     * RGBA16F FBOs. Override via OWE_MPV_OPTIONS if needed. */
+     * RGBA16F FBOs. Override via HWE_MPV_OPTIONS if needed. */
     set_opt(m->handle, "framedrop", "no");
     set_opt(m->handle, "panscan", "1.0");
     set_opt(m->handle, "config", "no");
@@ -349,7 +349,7 @@ struct owe_mpv *owe_mpv_new(struct owe_wayland *wl) {
     rc = mpv_initialize(m->handle);
     if (rc < 0) {
         log_startup_failure(m->handle);
-        OWE_ERROR("mpv_initialize failed: %s", mpv_error_string(rc));
+        HWE_ERROR("mpv_initialize failed: %s", mpv_error_string(rc));
         mpv_destroy(m->handle);
         close(m->wakeup_pipe[0]);
         close(m->wakeup_pipe[1]);
@@ -357,7 +357,7 @@ struct owe_mpv *owe_mpv_new(struct owe_wayland *wl) {
         return NULL;
     }
     char *hwdec = mpv_get_property_string(m->handle, "hwdec");
-    OWE_INFO("mpv requested hwdec=%s", hwdec ? hwdec : "unknown");
+    HWE_INFO("mpv requested hwdec=%s", hwdec ? hwdec : "unknown");
     log_cuda_perf_boost(vendor, hwdec);
     mpv_free(hwdec);
     check_fence_leak(m);
@@ -368,14 +368,14 @@ struct owe_mpv *owe_mpv_new(struct owe_wayland *wl) {
     rparams[nparams].data = &gl_params;
     nparams++;
     rparams[nparams].type = MPV_RENDER_PARAM_WL_DISPLAY;
-    rparams[nparams].data = owe_wayland_display(wl);
+    rparams[nparams].data = hwe_wayland_display(wl);
     nparams++;
     rparams[nparams].type = MPV_RENDER_PARAM_INVALID;
     rparams[nparams].data = NULL;
     rc = mpv_render_context_create(&m->ctx, m->handle, rparams);
     if (rc < 0) {
         log_startup_failure(m->handle);
-        OWE_ERROR("mpv_render_context_create failed: %s", mpv_error_string(rc));
+        HWE_ERROR("mpv_render_context_create failed: %s", mpv_error_string(rc));
         mpv_destroy(m->handle);
         close(m->wakeup_pipe[0]);
         close(m->wakeup_pipe[1]);
@@ -388,16 +388,16 @@ struct owe_mpv *owe_mpv_new(struct owe_wayland *wl) {
     mpv_observe_property(m->handle, 2, "dwidth", MPV_FORMAT_INT64);
     mpv_observe_property(m->handle, 3, "dheight", MPV_FORMAT_INT64);
     mpv_observe_property(m->handle, 4, "hwdec-current", MPV_FORMAT_STRING);
-    OWE_INFO("libmpv ready");
+    HWE_INFO("libmpv ready");
     return m;
 }
 
-void owe_mpv_free(struct owe_mpv *m) {
+void hwe_mpv_free(struct hwe_mpv *m) {
     if (!m) {
         return;
     }
     if (m->ctx) {
-        owe_egl_make_current(owe_app_get()->egl);
+        hwe_egl_make_current(hwe_app_get()->egl);
         mpv_render_context_set_update_callback(m->ctx, NULL, NULL);
         mpv_render_context_free(m->ctx);
     }
@@ -453,7 +453,7 @@ static double loop_copy_length(const char *path) {
     av_dict_set(&options, "protocol_whitelist", "file", 0);
     if (avformat_open_input(&fmt, path, NULL, &options) < 0) {
         av_dict_free(&options);
-        OWE_INFO("Loop plays on its own: not an MP4 or Matroska file");
+        HWE_INFO("Loop plays on its own: not an MP4 or Matroska file");
         return 0.0;
     }
     av_dict_free(&options);
@@ -486,11 +486,11 @@ static double loop_copy_length(const char *path) {
     av_packet_free(&packet);
     avformat_close_input(&fmt);
     if (audio) {
-        OWE_INFO("Loop plays on its own: it has an audio track");
+        HWE_INFO("Loop plays on its own: it has an audio track");
         return 0.0;
     }
     if (first == AV_NOPTS_VALUE || llabs(first) > AV_TIME_BASE / 1000 || length <= 0) {
-        OWE_INFO("Loop plays on its own: first frame at %.3f s, length %s",
+        HWE_INFO("Loop plays on its own: first frame at %.3f s, length %s",
                  first != AV_NOPTS_VALUE ? (double)first / AV_TIME_BASE : -1.0, length > 0 ? "known" : "unknown");
         return 0.0;
     }
@@ -521,7 +521,7 @@ static char *loop_edl(const char *path, int *copies) {
     return edl;
 }
 
-int owe_mpv_load(struct owe_mpv *m, const char *path, bool loop) {
+int hwe_mpv_load(struct hwe_mpv *m, const char *path, bool loop) {
     char *edl = NULL;
     int copies = 1;
     double length = 0.0;
@@ -537,11 +537,11 @@ int owe_mpv_load(struct owe_mpv *m, const char *path, bool loop) {
     rc = mpv_command(m->handle, cmd);
     free(edl);
     if (rc < 0) {
-        OWE_ERROR("loadfile failed: %s", mpv_error_string(rc));
+        HWE_ERROR("loadfile failed: %s", mpv_error_string(rc));
         return -1;
     }
     snprintf(m->path, sizeof(m->path), "%s", path);
-    if (copies > 1) OWE_INFO("Loop plays as %d copies of %.3f s", copies, length);
+    if (copies > 1) HWE_INFO("Loop plays as %d copies of %.3f s", copies, length);
     m->repeats = copies;
     m->copy_length = copies > 1 ? length : 0.0;
     m->error[0] = '\0';
@@ -555,7 +555,7 @@ int owe_mpv_load(struct owe_mpv *m, const char *path, bool loop) {
     return 0;
 }
 
-void owe_mpv_stop(struct owe_mpv *m) {
+void hwe_mpv_stop(struct hwe_mpv *m) {
     const char *cmd[] = { "stop", NULL };
     if (!m) {
         return;
@@ -572,7 +572,7 @@ void owe_mpv_stop(struct owe_mpv *m) {
     m->error[0] = '\0';
 }
 
-void owe_mpv_set_paused(struct owe_mpv *m, bool paused) {
+void hwe_mpv_set_paused(struct hwe_mpv *m, bool paused) {
     int v;
     if (!m || (m->pause_known && m->paused == paused)) {
         return;
@@ -584,10 +584,10 @@ void owe_mpv_set_paused(struct owe_mpv *m, bool paused) {
     }
     m->paused = paused;
     m->pause_known = true;
-    OWE_INFO("mpv %s", paused ? "paused" : "resumed");
+    HWE_INFO("mpv %s", paused ? "paused" : "resumed");
 }
 
-void owe_mpv_set_muted(struct owe_mpv *m, bool muted) {
+void hwe_mpv_set_muted(struct hwe_mpv *m, bool muted) {
     int v;
     if (!m) {
         return;
@@ -596,28 +596,28 @@ void owe_mpv_set_muted(struct owe_mpv *m, bool muted) {
     mpv_set_property(m->handle, "mute", MPV_FORMAT_FLAG, &v);
 }
 
-bool owe_mpv_eof(struct owe_mpv *m) {
+bool hwe_mpv_eof(struct hwe_mpv *m) {
     return m && m->eof;
 }
 
-bool owe_mpv_has_video(struct owe_mpv *m) {
+bool hwe_mpv_has_video(struct hwe_mpv *m) {
     return m && m->has_video;
 }
 
-bool owe_mpv_is_paused(struct owe_mpv *m) {
+bool hwe_mpv_is_paused(struct hwe_mpv *m) {
     int paused = 0;
     return m && mpv_get_property(m->handle, "pause", MPV_FORMAT_FLAG, &paused) >= 0 && paused;
 }
 
-int owe_mpv_loop_copies(struct owe_mpv *m) {
+int hwe_mpv_loop_copies(struct hwe_mpv *m) {
     return m ? m->repeats : 0;
 }
 
-bool owe_mpv_ready(struct owe_mpv *m) {
+bool hwe_mpv_ready(struct hwe_mpv *m) {
     return m && m->ready;
 }
 
-const char *owe_mpv_path(struct owe_mpv *m) {
+const char *hwe_mpv_path(struct hwe_mpv *m) {
     return m ? m->path : "";
 }
 
@@ -629,17 +629,17 @@ static int property_size(const mpv_event_property *property) {
     return value > 0 && value <= INT_MAX ? (int)value : 0;
 }
 
-int owe_mpv_video_size(struct owe_mpv *m, int *w, int *h) {
+int hwe_mpv_video_size(struct hwe_mpv *m, int *w, int *h) {
     if (w) *w = m ? m->video_w : 0;
     if (h) *h = m ? m->video_h : 0;
     return m && m->video_w > 0 && m->video_h > 0 ? 0 : -1;
 }
 
-int owe_mpv_fd(struct owe_mpv *m) {
+int hwe_mpv_fd(struct hwe_mpv *m) {
     return m ? m->wakeup_pipe[0] : -1;
 }
 
-bool owe_mpv_process_updates(struct owe_mpv *m) {
+bool hwe_mpv_process_updates(struct hwe_mpv *m) {
     char buf[128];
     uint64_t flags;
     bool resized = false;
@@ -684,45 +684,45 @@ bool owe_mpv_process_updates(struct owe_mpv *m) {
                 snprintf(m->error, sizeof(m->error), "%s", mpv_error_string(end->error));
                 m->has_video = false;
                 m->ready = false;
-                OWE_ERROR("Video playback failed: %s", m->error);
+                HWE_ERROR("Video playback failed: %s", m->error);
             }
         }
     }
     if (!m->ctx) {
         return false;
     }
-    owe_egl_make_current(owe_app_get()->egl);
+    hwe_egl_make_current(hwe_app_get()->egl);
     flags = mpv_render_context_update(m->ctx);
     if ((flags & MPV_RENDER_UPDATE_FRAME) && m->file_loaded) m->has_frame = true;
     /* A frame drawn before mpv reported the video's size does not count as
      * ready. A paused video sends no further frame, so its size arriving
      * draws it again. */
     return (flags & MPV_RENDER_UPDATE_FRAME) != 0 ||
-           (resized && m->has_frame && !m->ready && owe_mpv_video_size(m, NULL, NULL) == 0);
+           (resized && m->has_frame && !m->ready && hwe_mpv_video_size(m, NULL, NULL) == 0);
 }
 
-bool owe_mpv_has_frame(struct owe_mpv *m) {
+bool hwe_mpv_has_frame(struct hwe_mpv *m) {
     return m && m->has_frame;
 }
 
-const char *owe_mpv_error(struct owe_mpv *m) { return m ? m->error : ""; }
+const char *hwe_mpv_error(struct hwe_mpv *m) { return m ? m->error : ""; }
 
-const char *owe_mpv_hwdec(struct owe_mpv *m) {
+const char *hwe_mpv_hwdec(struct hwe_mpv *m) {
     return m && *m->hwdec_current ? m->hwdec_current : "no";
 }
 
-static int render_target(struct owe_mpv *m, mpv_render_param *params) {
+static int render_target(struct hwe_mpv *m, mpv_render_param *params) {
     int rc = mpv_render_context_render(m->ctx, params);
     if (rc < 0) {
-        if (!*m->error) OWE_ERROR("mpv OpenGL render failed: %s", mpv_error_string(rc));
+        if (!*m->error) HWE_ERROR("mpv OpenGL render failed: %s", mpv_error_string(rc));
         snprintf(m->error, sizeof(m->error), "OpenGL render failed: %s", mpv_error_string(rc));
         m->ready = false;
     }
     return rc;
 }
 
-void owe_mpv_render_output(struct owe_mpv *m, struct owe_output *out) {
-    owe_app_t *app;
+void hwe_mpv_render_output(struct hwe_mpv *m, struct hwe_output *out) {
+    hwe_app_t *app;
     int w;
     int h;
     mpv_opengl_fbo fbo;
@@ -732,14 +732,14 @@ void owe_mpv_render_output(struct owe_mpv *m, struct owe_output *out) {
     if (!m || !m->ctx || !out) {
         return;
     }
-    app = owe_app_get();
+    app = hwe_app_get();
     if (!app || !app->egl) {
         return;
     }
-    if (owe_egl_prepare_output(app->egl, out) != 0) {
+    if (hwe_egl_prepare_output(app->egl, out) != 0) {
         return;
     }
-    owe_output_buffer_size(out, &w, &h);
+    hwe_output_buffer_size(out, &w, &h);
     if (w <= 0 || h <= 0) {
         return;
     }
@@ -759,14 +759,14 @@ void owe_mpv_render_output(struct owe_mpv *m, struct owe_output *out) {
         return;
     }
     int video_w, video_h;
-    if (m->file_loaded && owe_mpv_video_size(m, &video_w, &video_h) == 0) m->ready = true;
+    if (m->file_loaded && hwe_mpv_video_size(m, &video_w, &video_h) == 0) m->ready = true;
 }
 
 /* Render one frame into an offscreen framebuffer for the lock feed. The feed
  * reads the pixels back with glReadPixels, so the rows are written top-down
  * and the lock can upload them as a plain QImage. */
-int owe_mpv_render_fbo(struct owe_mpv *m, int fbo, int w, int h) {
-    owe_app_t *app;
+int hwe_mpv_render_fbo(struct hwe_mpv *m, int fbo, int w, int h) {
+    hwe_app_t *app;
     mpv_opengl_fbo target;
     mpv_render_param params[4];
     int flip = 0;
@@ -774,11 +774,11 @@ int owe_mpv_render_fbo(struct owe_mpv *m, int fbo, int w, int h) {
     if (!m || !m->ctx || fbo <= 0 || w <= 0 || h <= 0) {
         return -1;
     }
-    app = owe_app_get();
+    app = hwe_app_get();
     if (!app || !app->egl) {
         return -1;
     }
-    owe_egl_make_current(app->egl);
+    hwe_egl_make_current(app->egl);
     target.fbo = fbo;
     target.w = w;
     target.h = h;
@@ -798,18 +798,18 @@ int owe_mpv_render_fbo(struct owe_mpv *m, int fbo, int w, int h) {
     return 0;
 }
 
-void owe_mpv_report_swap(struct owe_mpv *m) {
+void hwe_mpv_report_swap(struct hwe_mpv *m) {
     if (m && m->ctx) {
         mpv_render_context_report_swap(m->ctx);
     }
 }
 
 /* Render offscreen for preparation or an outgoing video snapshot. */
-static int render_frame(struct owe_mpv *m, int w, int h, FILE *snapshot) {
+static int render_frame(struct hwe_mpv *m, int w, int h, FILE *snapshot) {
     GLuint texture = 0, fbo = 0;
     int rc = -1;
-    owe_app_t *app = owe_app_get();
-    if (!app || !m || !m->file_loaded || w <= 0 || h <= 0 || owe_egl_make_current(app->egl) != 0) return -1;
+    hwe_app_t *app = hwe_app_get();
+    if (!app || !m || !m->file_loaded || w <= 0 || h <= 0 || hwe_egl_make_current(app->egl) != 0) return -1;
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
@@ -818,7 +818,7 @@ static int render_frame(struct owe_mpv *m, int w, int h, FILE *snapshot) {
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
-        rc = owe_mpv_render_fbo(m, (int)fbo, w, h);
+        rc = hwe_mpv_render_fbo(m, (int)fbo, w, h);
         if (rc == 0 && snapshot) {
             /* OpenGL ES guarantees only RGBA reads, so drop the alpha byte for the PPM. */
             size_t count = (size_t)w * (size_t)h;
@@ -846,11 +846,11 @@ static int render_frame(struct owe_mpv *m, int w, int h, FILE *snapshot) {
     return rc;
 }
 
-int owe_mpv_prepare_frame(struct owe_mpv *m, int w, int h) {
+int hwe_mpv_prepare_frame(struct hwe_mpv *m, int w, int h) {
     return render_frame(m, w, h, NULL);
 }
 
-int owe_mpv_snapshot(struct owe_mpv *m, const char *path, int w, int h) {
+int hwe_mpv_snapshot(struct hwe_mpv *m, const char *path, int w, int h) {
     int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
     FILE *file;
     int rc;
@@ -870,7 +870,7 @@ int owe_mpv_snapshot(struct owe_mpv *m, const char *path, int w, int h) {
 /* A property read waits for the mpv core. Until the first frame is drawn the
  * core can wait for the render thread, and this read then stalls both for
  * 200 ms. No position exists before that frame. */
-double owe_mpv_time_pos(struct owe_mpv *m) {
+double hwe_mpv_time_pos(struct hwe_mpv *m) {
     double pos = -1.0;
     if (m && m->handle && m->ready) {
         mpv_get_property(m->handle, "time-pos", MPV_FORMAT_DOUBLE, &pos);

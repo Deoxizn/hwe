@@ -5,7 +5,7 @@
 
 int main(int argc, char **argv) {
     if (argc < 2) return 1;
-    const char *mode = getenv("OWE_TEST_FFMPEG_MODE");
+    const char *mode = getenv("HWE_TEST_FFMPEG_MODE");
     FILE *out = fopen(argv[argc - 1], "w");
     if (!out) return 2;
     if (mode && strcmp(mode, "large") == 0) {
@@ -15,7 +15,7 @@ int main(int argc, char **argv) {
     }
     fputs("partial", out);
     fflush(out);
-    const char *started = getenv("OWE_TEST_FFMPEG_STARTED");
+    const char *started = getenv("HWE_TEST_FFMPEG_STARTED");
     FILE *marker = started ? fopen(started, "w") : NULL;
     if (marker) { fprintf(marker, "%d\n", getpid()); fclose(marker); }
     if (mode && strcmp(mode, "wait") == 0) {

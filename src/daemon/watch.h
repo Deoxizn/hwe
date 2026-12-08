@@ -1,11 +1,11 @@
 #pragma once
 
-struct owed_watch;
+struct hwed_watch;
 
-struct owed_watch *owed_watch_new(void);
-void owed_watch_free(struct owed_watch *w);
-int owed_watch_fd(struct owed_watch *w);
-int owed_watch_poll(struct owed_watch *w);
+struct hwed_watch *hwed_watch_new(void);
+void hwed_watch_free(struct hwed_watch *w);
+int hwed_watch_fd(struct hwed_watch *w);
+int hwed_watch_poll(struct hwed_watch *w);
 
-int owed_watch_resolve_current(char *buf, unsigned long len);
-int owed_watch_set_current(const char *path);
+int hwed_watch_resolve_current(char *buf, unsigned long len);
+int hwed_watch_set_current(const char *path);

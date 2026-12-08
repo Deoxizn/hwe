@@ -12,7 +12,7 @@
 #include "log.h"
 #include "wayland.h"
 
-struct owe_gl_prog {
+struct hwe_gl_prog {
     GLuint prog;
     GLint pos_loc;
     GLint uv_loc;
@@ -25,12 +25,12 @@ struct owe_gl_prog {
     int ready;
 };
 
-struct owe_egl {
+struct hwe_egl {
     EGLDisplay display;
     EGLContext context;
     EGLConfig config;
     EGLSurface current;
-    struct owe_gl_prog blit;
+    struct hwe_gl_prog blit;
     bool gles;
 };
 
@@ -74,14 +74,14 @@ static GLuint compile_shader(GLenum type, bool gles, const char *src) {
         GLsizei n = 0;
         glGetShaderInfoLog(sh, sizeof(log) - 1, &n, log);
         log[n] = '\0';
-        OWE_ERROR("shader compile failed: %s", log);
+        HWE_ERROR("shader compile failed: %s", log);
         glDeleteShader(sh);
         return 0;
     }
     return sh;
 }
 
-static int blit_init(struct owe_gl_prog *b, bool gles) {
+static int blit_init(struct hwe_gl_prog *b, bool gles) {
     /* Image row 0 is the top row, which GL treats as v=0. Map v=0 to the top
      * of the quad (y=+1) so stills are not flipped vertically. */
     static const float verts[] = {
@@ -116,7 +116,7 @@ static int blit_init(struct owe_gl_prog *b, bool gles) {
             GLsizei n = 0;
             glGetProgramInfoLog(b->prog, sizeof(log) - 1, &n, log);
             log[n] = '\0';
-            OWE_ERROR("program link failed: %s", log);
+            HWE_ERROR("program link failed: %s", log);
             glDeleteShader(vs);
             glDeleteShader(fs);
             glDeleteProgram(b->prog);
@@ -148,7 +148,7 @@ static int blit_init(struct owe_gl_prog *b, bool gles) {
 
 /* Create a desktop OpenGL 3.2 or later context, or an OpenGL ES 3.0 or later
  * context when gles is set. Logs why the API is not available. */
-static bool create_context(struct owe_egl *e, bool gles) {
+static bool create_context(struct hwe_egl *e, bool gles) {
     const char *api = gles ? "OpenGL ES" : "OpenGL";
     EGLint ncfg = 0;
     EGLint cfg_attribs[] = {
@@ -165,11 +165,11 @@ static bool create_context(struct owe_egl *e, bool gles) {
     const EGLint (*versions)[2] = gles ? es_versions : gl_versions;
     size_t vi;
     if (!eglBindAPI(gles ? EGL_OPENGL_ES_API : EGL_OPENGL_API)) {
-        OWE_WARN("eglBindAPI %s failed: 0x%x", api, eglGetError());
+        HWE_WARN("eglBindAPI %s failed: 0x%x", api, eglGetError());
         return false;
     }
     if (!eglChooseConfig(e->display, cfg_attribs, &e->config, 1, &ncfg) || ncfg < 1) {
-        OWE_WARN("eglChooseConfig %s failed: 0x%x, matches=%d", api, eglGetError(), ncfg);
+        HWE_WARN("eglChooseConfig %s failed: 0x%x, matches=%d", api, eglGetError(), ncfg);
         return false;
     }
     e->context = EGL_NO_CONTEXT;
@@ -185,19 +185,19 @@ static bool create_context(struct owe_egl *e, bool gles) {
             return true;
         }
     }
-    OWE_WARN("eglCreateContext %s failed: 0x%x", api, eglGetError());
+    HWE_WARN("eglCreateContext %s failed: 0x%x", api, eglGetError());
     return false;
 }
 
-struct owe_egl *owe_egl_new(struct owe_wayland *wl) {
-    struct owe_egl *e;
+struct hwe_egl *hwe_egl_new(struct hwe_wayland *wl) {
+    struct hwe_egl *e;
     struct wl_display *dpy;
     EGLint major = 0;
     EGLint minor = 0;
     if (!wl) {
         return NULL;
     }
-    dpy = owe_wayland_display(wl);
+    dpy = hwe_wayland_display(wl);
     if (!dpy) {
         return NULL;
     }
@@ -207,27 +207,27 @@ struct owe_egl *owe_egl_new(struct owe_wayland *wl) {
     }
     e->display = eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_KHR, dpy, NULL);
     if (e->display == EGL_NO_DISPLAY) {
-        OWE_ERROR("eglGetPlatformDisplay failed: 0x%x", eglGetError());
+        HWE_ERROR("eglGetPlatformDisplay failed: 0x%x", eglGetError());
         free(e);
         return NULL;
     }
     if (!eglInitialize(e->display, &major, &minor)) {
-        OWE_ERROR("eglInitialize failed: 0x%x", eglGetError());
+        HWE_ERROR("eglInitialize failed: 0x%x", eglGetError());
         free(e);
         return NULL;
     }
     const char *vendor = eglQueryString(e->display, EGL_VENDOR);
-    OWE_INFO("EGL vendor=%s version=%d.%d", vendor ? vendor : "unknown", major, minor);
+    HWE_INFO("EGL vendor=%s version=%d.%d", vendor ? vendor : "unknown", major, minor);
     /* Drivers on ARM SoCs, such as Raspberry Pi V3D and Mali on Panfrost, can
      * expose desktop OpenGL below 3.2 or only OpenGL ES. */
     if (!create_context(e, false) && !create_context(e, true)) {
-        OWE_ERROR("no OpenGL 3.2 or OpenGL ES 3.0 context is available");
+        HWE_ERROR("no OpenGL 3.2 or OpenGL ES 3.0 context is available");
         eglTerminate(e->display);
         free(e);
         return NULL;
     }
     if (!eglMakeCurrent(e->display, EGL_NO_SURFACE, EGL_NO_SURFACE, e->context)) {
-        OWE_ERROR("eglMakeCurrent without a surface failed: 0x%x", eglGetError());
+        HWE_ERROR("eglMakeCurrent without a surface failed: 0x%x", eglGetError());
         eglDestroyContext(e->display, e->context);
         eglTerminate(e->display);
         free(e);
@@ -236,16 +236,16 @@ struct owe_egl *owe_egl_new(struct owe_wayland *wl) {
     const char *gl_vendor = (const char *)glGetString(GL_VENDOR);
     const char *gl_renderer = (const char *)glGetString(GL_RENDERER);
     const char *gl_version = (const char *)glGetString(GL_VERSION);
-    OWE_INFO("OpenGL vendor=%s renderer=%s version=%s", gl_vendor ? gl_vendor : "unknown",
+    HWE_INFO("OpenGL vendor=%s renderer=%s version=%s", gl_vendor ? gl_vendor : "unknown",
              gl_renderer ? gl_renderer : "unknown", gl_version ? gl_version : "unknown");
     return e;
 }
 
-void owe_egl_free(struct owe_egl *egl) {
+void hwe_egl_free(struct hwe_egl *egl) {
     if (!egl) {
         return;
     }
-    owe_egl_make_current(egl);
+    hwe_egl_make_current(egl);
     if (egl->blit.ready) {
         glDeleteBuffers(1, &egl->blit.vbo);
         glDeleteVertexArrays(1, &egl->blit.vao);
@@ -263,7 +263,7 @@ void owe_egl_free(struct owe_egl *egl) {
     free(egl);
 }
 
-int owe_egl_make_current(struct owe_egl *egl) {
+int hwe_egl_make_current(struct hwe_egl *egl) {
     if (!egl) {
         return -1;
     }
@@ -275,39 +275,39 @@ int owe_egl_make_current(struct owe_egl *egl) {
     return -1;
 }
 
-void *owe_egl_display(struct owe_egl *egl) {
+void *hwe_egl_display(struct hwe_egl *egl) {
     return egl ? egl->display : NULL;
 }
 
-void *owe_egl_context(struct owe_egl *egl) {
+void *hwe_egl_context(struct hwe_egl *egl) {
     return egl ? egl->context : NULL;
 }
 
-void *owe_egl_config(struct owe_egl *egl) {
+void *hwe_egl_config(struct hwe_egl *egl) {
     return egl ? egl->config : NULL;
 }
 
-void *owe_egl_create_window_surface(struct owe_egl *egl, void *egl_window) {
+void *hwe_egl_create_window_surface(struct hwe_egl *egl, void *egl_window) {
     EGLSurface s;
     if (!egl || !egl_window) {
         return NULL;
     }
     s = eglCreateWindowSurface(egl->display, egl->config, (EGLNativeWindowType)egl_window, NULL);
     if (s == EGL_NO_SURFACE) {
-        OWE_ERROR("eglCreateWindowSurface failed: 0x%x", eglGetError());
+        HWE_ERROR("eglCreateWindowSurface failed: 0x%x", eglGetError());
         return NULL;
     }
     return s;
 }
 
-void owe_egl_destroy_output(struct owe_egl *egl, struct owe_output *out) {
+void hwe_egl_destroy_output(struct hwe_egl *egl, struct hwe_output *out) {
     if (!egl || !out) {
         return;
     }
     if (out->egl_surface) {
         if (eglGetCurrentSurface(EGL_DRAW) == (EGLSurface)out->egl_surface) {
             if (!eglMakeCurrent(egl->display, EGL_NO_SURFACE, EGL_NO_SURFACE, egl->context)) {
-                OWE_ERROR("cannot release output surface: 0x%x", eglGetError());
+                HWE_ERROR("cannot release output surface: 0x%x", eglGetError());
             }
             egl->current = EGL_NO_SURFACE;
         }
@@ -317,7 +317,7 @@ void owe_egl_destroy_output(struct owe_egl *egl, struct owe_output *out) {
     out->swap_interval_set = 0;
 }
 
-int owe_egl_prepare_output(struct owe_egl *egl, struct owe_output *out) {
+int hwe_egl_prepare_output(struct hwe_egl *egl, struct hwe_output *out) {
     int w;
     int h;
     if (!egl || !out || !out->egl_surface) {
@@ -325,7 +325,7 @@ int owe_egl_prepare_output(struct owe_egl *egl, struct owe_output *out) {
     }
     /* Resize the window before making the surface current when output size or
      * scale changes after initial creation. */
-    owe_output_buffer_size(out, &w, &h);
+    hwe_output_buffer_size(out, &w, &h);
     if (out->egl_window && w > 0 && h > 0 && (out->egl_w != w || out->egl_h != h)) {
         wl_egl_window_resize((struct wl_egl_window *)out->egl_window, w, h, 0, 0);
         out->egl_w = w;
@@ -334,7 +334,7 @@ int owe_egl_prepare_output(struct owe_egl *egl, struct owe_output *out) {
     if (egl->current != (EGLSurface)out->egl_surface) {
         if (!eglMakeCurrent(egl->display, (EGLSurface)out->egl_surface,
                             (EGLSurface)out->egl_surface, egl->context)) {
-            OWE_ERROR("eglMakeCurrent failed: 0x%x", eglGetError());
+            HWE_ERROR("eglMakeCurrent failed: 0x%x", eglGetError());
             return -1;
         }
         egl->current = (EGLSurface)out->egl_surface;
@@ -345,7 +345,7 @@ int owe_egl_prepare_output(struct owe_egl *egl, struct owe_output *out) {
          * and shutdown. */
         if (!out->swap_interval_set) {
             if (!eglSwapInterval(egl->display, 0)) {
-                OWE_WARN("eglSwapInterval(0) failed: 0x%x", eglGetError());
+                HWE_WARN("eglSwapInterval(0) failed: 0x%x", eglGetError());
             }
             out->swap_interval_set = 1;
         }
@@ -369,20 +369,20 @@ int owe_egl_prepare_output(struct owe_egl *egl, struct owe_output *out) {
     return 0;
 }
 
-int owe_egl_swap_output(struct owe_egl *egl, struct owe_output *out) {
+int hwe_egl_swap_output(struct hwe_egl *egl, struct hwe_output *out) {
     if (!egl || !out || !out->egl_surface) {
         return -1;
     }
     if (!eglSwapBuffers(egl->display, (EGLSurface)out->egl_surface)) {
-        OWE_ERROR("eglSwapBuffers failed for %s: 0x%x", out->name, eglGetError());
+        HWE_ERROR("eglSwapBuffers failed for %s: 0x%x", out->name, eglGetError());
         return -1;
     }
     return 0;
 }
 
-void owe_egl_clear_output(struct owe_egl *egl, struct owe_output *out, float r, float g, float b,
+void hwe_egl_clear_output(struct hwe_egl *egl, struct hwe_output *out, float r, float g, float b,
                           float a) {
-    if (owe_egl_prepare_output(egl, out) != 0) {
+    if (hwe_egl_prepare_output(egl, out) != 0) {
         return;
     }
     glDisable(GL_SCISSOR_TEST);
@@ -391,7 +391,7 @@ void owe_egl_clear_output(struct owe_egl *egl, struct owe_output *out, float r, 
     glClear(GL_COLOR_BUFFER_BIT);
 }
 
-unsigned int owe_egl_tex_from_rgba(struct owe_egl *egl, const uint8_t *rgba, int w, int h) {
+unsigned int hwe_egl_tex_from_rgba(struct hwe_egl *egl, const uint8_t *rgba, int w, int h) {
     GLuint tex = 0;
     if (!egl || !rgba || w <= 0 || h <= 0) {
         return 0;
@@ -399,7 +399,7 @@ unsigned int owe_egl_tex_from_rgba(struct owe_egl *egl, const uint8_t *rgba, int
     GLint max_size = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
     if (w > max_size || h > max_size) {
-        OWE_ERROR("Image exceeds the texture size limit: %dx%d, limit %d", w, h, max_size);
+        HWE_ERROR("Image exceeds the texture size limit: %dx%d, limit %d", w, h, max_size);
         return 0;
     }
     /* Clear prior errors and reset unpack state that libmpv may have changed. */
@@ -418,14 +418,14 @@ unsigned int owe_egl_tex_from_rgba(struct owe_egl *egl, const uint8_t *rgba, int
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     GLenum error = glGetError();
     if (error != GL_NO_ERROR) {
-        OWE_ERROR("Texture upload failed: 0x%x", error);
+        HWE_ERROR("Texture upload failed: 0x%x", error);
         glDeleteTextures(1, &tex);
         return 0;
     }
     return tex;
 }
 
-void owe_egl_tex_free(struct owe_egl *egl, unsigned int tex) {
+void hwe_egl_tex_free(struct hwe_egl *egl, unsigned int tex) {
     GLuint t = tex;
     (void)egl;
     if (t) {
@@ -433,9 +433,9 @@ void owe_egl_tex_free(struct owe_egl *egl, unsigned int tex) {
     }
 }
 
-void owe_egl_draw_texture(struct owe_egl *egl, struct owe_output *out, unsigned int tex,
+void hwe_egl_draw_texture(struct hwe_egl *egl, struct hwe_output *out, unsigned int tex,
                           float alpha, int tex_w, int tex_h) {
-    struct owe_gl_prog *b;
+    struct hwe_gl_prog *b;
     int out_w;
     int out_h;
     float src_aspect;
@@ -447,10 +447,10 @@ void owe_egl_draw_texture(struct owe_egl *egl, struct owe_output *out, unsigned 
     if (!egl || !out || !tex) {
         return;
     }
-    if (owe_egl_prepare_output(egl, out) != 0) {
+    if (hwe_egl_prepare_output(egl, out) != 0) {
         return;
     }
-    owe_output_buffer_size(out, &out_w, &out_h);
+    hwe_output_buffer_size(out, &out_w, &out_h);
     if (tex_w > 0 && tex_h > 0 && out_w > 0 && out_h > 0) {
         src_aspect = (float)tex_w / (float)tex_h;
         dst_aspect = (float)out_w / (float)out_h;
@@ -488,9 +488,9 @@ void owe_egl_draw_texture(struct owe_egl *egl, struct owe_output *out, unsigned 
 
 /* Draw over what is already in the framebuffer with premultiplied alpha, so a
  * fading still can blend into the video below it. Never clears. */
-void owe_egl_draw_texture_overlay(struct owe_egl *egl, struct owe_output *out, unsigned int tex,
+void hwe_egl_draw_texture_overlay(struct hwe_egl *egl, struct hwe_output *out, unsigned int tex,
                                   float alpha, int tex_w, int tex_h) {
-    struct owe_gl_prog *b;
+    struct hwe_gl_prog *b;
     int out_w;
     int out_h;
     float src_aspect;
@@ -502,10 +502,10 @@ void owe_egl_draw_texture_overlay(struct owe_egl *egl, struct owe_output *out, u
     if (!egl || !out || !tex || alpha <= 0.0f) {
         return;
     }
-    if (owe_egl_prepare_output(egl, out) != 0) {
+    if (hwe_egl_prepare_output(egl, out) != 0) {
         return;
     }
-    owe_output_buffer_size(out, &out_w, &out_h);
+    hwe_output_buffer_size(out, &out_w, &out_h);
     if (tex_w > 0 && tex_h > 0 && out_w > 0 && out_h > 0) {
         src_aspect = (float)tex_w / (float)tex_h;
         dst_aspect = (float)out_w / (float)out_h;
