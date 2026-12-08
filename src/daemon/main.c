@@ -1461,21 +1461,26 @@ void hwed_app_apply_policy(void) {
     if (app->intro_active) {
         return;
     }
+    /* A per-output video owns the renderer while any entry exists: the
+     * single source is only a record for the fallback (when the last entry
+     * is cleared, hwed_app_clear_output_media re-runs policy and the single
+     * source decides again). A global load here would wipe every per-output
+     * entry (load_if_needed clears them), so a video/GIF symlink change
+     * while any entry exists records the new source but never loads it.
+     * The shell stays suspended, and other outputs show the renderer's
+     * still (the single symlink still). Phase 3a limit: HWE owns all
+     * outputs while any video is active. */
+    if (app->output_media_count > 0) {
+        if (app->engine != HWE_ENGINE_RENDERER && switch_to_renderer(true) != 0) {
+            return;
+        }
+        apply_playback_state();
+        return;
+    }
     /* HWE owns video and GIF backgrounds only. A still background belongs to
      * Hexciri's shell, so the renderer never starts for one. */
     shell_engine = strcmp(app->source_kind, "still") == 0;
     if (shell_engine) {
-        if (app->output_media_count > 0) {
-            /* A per-output video owns the renderer while any entry exists:
-             * the shell stays suspended, and other outputs show the
-             * renderer's still (the single symlink still). Phase 3a limit:
-             * HWE owns all outputs while any video is active. */
-            if (app->engine != HWE_ENGINE_RENDERER && switch_to_renderer(true) != 0) {
-                return;
-            }
-            apply_playback_state();
-            return;
-        }
         cancel_handoff("the background is a still again");
         if (app->engine != HWE_ENGINE_SHELL) {
             if (login_intro_waiting()) {
