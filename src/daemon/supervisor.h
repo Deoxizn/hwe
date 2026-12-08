@@ -20,13 +20,16 @@ void hwed_supervisor_stop(struct hwed_supervisor *s);
 
 int hwed_supervisor_send(struct hwed_supervisor *s, const char *line, char *reply,
                          unsigned long reply_len);
+/* output is NULL for an all-outputs load, or an output name for a load scoped
+ * to that output only. */
 int hwed_supervisor_load(struct hwed_supervisor *s, const char *path, const char *kind,
-                         const char *from, bool hold);
+                         const char *from, bool hold, const char *output);
 int hwed_supervisor_pause(struct hwed_supervisor *s);
 int hwed_supervisor_resume(struct hwed_supervisor *s);
 int hwed_supervisor_feed_start(struct hwed_supervisor *s);
 int hwed_supervisor_feed_stop(struct hwed_supervisor *s);
 int hwed_supervisor_stop_render(struct hwed_supervisor *s);
+int hwed_supervisor_stop_output(struct hwed_supervisor *s, const char *output);
 int hwed_supervisor_intro_show(struct hwed_supervisor *s);
 int hwed_supervisor_fade(struct hwed_supervisor *s, int ms);
 int hwed_render_is_alive(struct hwed_supervisor *s);

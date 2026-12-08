@@ -21,6 +21,7 @@
 #include "policy.h"
 #include "power.h"
 #include "hwe_spawn.h"
+#include "strutil.h"
 #include "supervisor.h"
 #include "transcode.h"
 #include "watch.h"
@@ -61,16 +62,49 @@ static void handle_status(struct hwe_ipc_client *c) {
     char *source = hwe_json_quote(app->source_path);
     char *loaded = hwe_json_quote(app->loaded_path);
     char *failed = hwe_json_quote(*app->fail_path ? app->fail_path : app->poster_fail_path);
+    /* Per-output media driven over IPC, as a JSON array. */
+    char *output_media = NULL;
     if (!source || !loaded || !failed) goto done;
+    if (asprintf(&output_media, "[") < 0) goto done;
+    for (int i = 0; i < app->output_media_count; i++) {
+        char *qname = hwe_json_quote(app->output_media[i].name);
+        char *qpath = hwe_json_quote(app->output_media[i].path);
+        char *next = NULL;
+        if (!qname || !qpath) {
+            free(qname);
+            free(qpath);
+            continue;
+        }
+        if (asprintf(&next, "%s%s{\"output\":%s,\"path\":%s,\"kind\":\"%s\"}",
+                     output_media, strcmp(output_media, "[") == 0 ? "" : ",",
+                     qname, qpath, app->output_media[i].kind) < 0) {
+            free(qname);
+            free(qpath);
+            break;
+        }
+        free(qname);
+        free(qpath);
+        free(output_media);
+        output_media = next;
+    }
+    {
+        char *closed = NULL;
+        if (asprintf(&closed, "%s]", output_media) >= 0) {
+            free(output_media);
+            output_media = closed;
+        }
+    }
     if (asprintf(&line,
              "{\"status\":\"ok\",\"source_path\":%s,\"source_kind\":\"%s\","
              "\"loaded_path\":%s,\"loaded_kind\":\"%s\","
+             "\"output_media\":%s,"
              "\"job_running\":%s,\"failed_path\":%s,\"media_ready\":%s,\"engine\":\"%s\","
              "\"paused\":%s,\"reason\":\"%s\",\"always_animate\":%s,\"manual_pause\":%s,\"idle_pause\":%s,"
              "\"fullscreen\":%s,\"window_visible\":%s,\"monitors_off\":%s,\"monitor_count\":%d,"
              "\"on_battery\":%s,\"locked\":%s,\"render_alive\":%s,"
              "\"intro\":%s,\"intro_result\":\"%s\",\"drm_dpms\":%s}",
              source, app->source_kind, loaded, app->loaded_kind,
+             output_media,
               app->job ? "true" : "false", failed, app->media_ready ? "true" : "false",
              hwed_app_engine(),
              app->policy && hwed_policy_should_pause(app->policy) ? "true" : "false",
@@ -96,6 +130,7 @@ done:
     free(source);
     free(loaded);
     free(failed);
+    free(output_media);
 }
 
 static void handle_config(struct hwe_ipc_client *c) {
@@ -147,9 +182,39 @@ static void handle_config(struct hwe_ipc_client *c) {
 
 static void handle_set(struct hwe_ipc_client *c, yyjson_val *root) {
     yyjson_val *v = yyjson_obj_get(root, "path");
+    yyjson_val *vout = yyjson_obj_get(root, "output");
     const char *path = v && yyjson_is_str(v) ? yyjson_get_str(v) : "";
+    const char *output = vout && yyjson_is_str(vout) ? yyjson_get_str(vout) : "";
     if (!hwe_json_path(v)) {
         send_err(c, "Invalid path");
+        return;
+    }
+    if (output && *output) {
+        /* Per-output set: Wallcraft driving one output's video. The symlink
+         * (the all-outputs source) is untouched. A still clears that
+         * output's video instead; GIFs are not supported per output. */
+        hwe_media_kind_t kind = hwe_kind_from_path(path);
+        if (kind == HWE_KIND_UNKNOWN) {
+            send_err(c, "Unknown media kind");
+            return;
+        }
+        if (kind == HWE_KIND_GIF) {
+            send_err(c, "GIF is not supported per output");
+            return;
+        }
+        if (kind == HWE_KIND_STILL) {
+            if (hwed_app_clear_output_media(output) != 0) {
+                send_err(c, "Cannot clear output background");
+                return;
+            }
+            send_ok(c, NULL);
+            return;
+        }
+        if (hwed_app_set_output_media(output, path, "video") != 0) {
+            send_err(c, "Cannot set output background");
+            return;
+        }
+        send_ok(c, NULL);
         return;
     }
     if (hwed_watch_set_current(path) != 0) {
@@ -184,6 +249,16 @@ static void handle_command(void *context, struct hwe_ipc_client *c, const char *
         handle_config(c);
     } else if (strcmp(cmd, "set") == 0) {
         handle_set(c, root);
+    } else if (strcmp(cmd, "stop-output") == 0) {
+        yyjson_val *vout = yyjson_obj_get(root, "output");
+        const char *output = vout && yyjson_is_str(vout) ? yyjson_get_str(vout) : "";
+        if (!*output) {
+            send_err(c, "missing output");
+        } else if (hwed_app_clear_output_media(output) != 0) {
+            send_err(c, "Cannot stop output");
+        } else {
+            send_ok(c, NULL);
+        }
     } else if (strcmp(cmd, "warm") == 0) {
         if (hwed_app_warm_renderer() == 0) send_ok(c, NULL);
         else send_err(c, "renderer cannot be warmed now");

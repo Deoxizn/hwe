@@ -35,6 +35,9 @@ int hwe_still_decoded_max(struct hwe_still *still, int *w, int *h) {
 void hwe_wayland_outputs_max_size(struct hwe_wayland *wl, int *w, int *h) {
     (void)wl; *w = 3840; *h = 2160;
 }
+hwe_output_t *hwe_wayland_outputs(struct hwe_wayland *wl) {
+    (void)wl; return NULL;
+}
 int hwe_still_start(struct hwe_still *still, const char *path, int w, int h) {
     (void)still; (void)path; reload_width = w; reload_height = h; return 0;
 }
@@ -58,7 +61,8 @@ int main(void) {
     still.result = 1;
     strcpy(ipc.pending_path, "/still.png");
     hwe_render_ipc_poll_still(&ipc);
-    CHECK(!app.feeding && !feed.active && !mpv.muted && mpv.stopped && render_requests == 1);
+    /* Mute-all policy: the video stays muted when the feed releases it. */
+    CHECK(!app.feeding && !feed.active && mpv.muted && mpv.stopped && render_requests == 1);
     CHECK(strcmp(app.current_path, "/still.png") == 0 && strcmp(app.current_kind, "still") == 0);
     stop_feed(&app);
     CHECK(render_requests == 1);

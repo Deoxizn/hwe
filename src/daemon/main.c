@@ -61,6 +61,7 @@ static bool battery_poster_active(void) {
 #define THEME_LOOP_DELAY_MS 1500
 
 static void set_source(const char *path, hwe_media_kind_t kind);
+static int switch_to_renderer(bool still);
 #define SHELL_START_RETRY_MS 1000
 #define SHELL_RESYNC_RETRY_MS 5000
 /* How long an intro held on its first frame waits to be asked to play. */
@@ -94,17 +95,56 @@ static void copy_path(char *dst, size_t size, const char *src) {
     dst[len] = '\0';
 }
 
-static int load_if_needed(const char *path, const char *kind) {
+static hwed_output_media_t *find_output_media(const char *output) {
+    hwed_app_t *app = &g_app;
+    for (int i = 0; i < app->output_media_count; i++) {
+        if (strcmp(app->output_media[i].name, output) == 0) {
+            return &app->output_media[i];
+        }
+    }
+    return NULL;
+}
+
+static void clear_output_media_all(void) {
+    g_app.output_media_count = 0;
+}
+
+static int load_if_needed(const char *path, const char *kind, const char *output) {
     hwed_app_t *app = &g_app;
     if (!path || !*path || !kind || !*kind) {
         return -1;
+    }
+    if (output && *output) {
+        /* Per-output load (Wallcraft driving): the renderer keeps this video
+         * on that output only. It does not touch the single-source state
+         * (loaded_path/kind, media_pending): the daemon's readiness, policy
+         * and feed machinery still track the background symlink. */
+        hwed_output_media_t *slot = find_output_media(output);
+        if (slot && strcmp(slot->path, path) == 0 && strcmp(slot->kind, kind) == 0) {
+            return 0;
+        }
+        if (!slot && app->output_media_count >= HWE_MAX_OUTPUT_MEDIA) {
+            HWE_ERROR("too many per-output media entries");
+            return -1;
+        }
+        if (hwed_supervisor_load(app->supervisor, path, kind, NULL, false, output) != 0) {
+            HWE_ERROR("renderer output load failed: %s -> %s", output, path);
+            return -1;
+        }
+        if (!slot) {
+            slot = &app->output_media[app->output_media_count++];
+            snprintf(slot->name, sizeof(slot->name), "%s", output);
+        }
+        copy_path(slot->path, sizeof(slot->path), path);
+        copy_path(slot->kind, sizeof(slot->kind), kind);
+        return 0;
     }
     if (strcmp(app->loaded_path, path) == 0 && strcmp(app->loaded_kind, kind) == 0) {
         return 0;
     }
     if (hwed_supervisor_load(app->supervisor, path, kind,
                              strcmp(kind, "video") == 0 ? app->transition_from : NULL,
-                             app->handoff_pending) != 0) {
+                             app->handoff_pending, NULL) != 0) {
         HWE_ERROR("renderer load failed: %s", path);
         /* The renderer keeps its previous media after a rejected load, so
          * loaded_path stays as the last successful media to keep policy in
@@ -125,10 +165,68 @@ static int load_if_needed(const char *path, const char *kind) {
     app->transition_release_pending = false;
     copy_path(app->loaded_path, sizeof(app->loaded_path), path);
     copy_path(app->loaded_kind, sizeof(app->loaded_kind), kind);
+    /* A global load supersedes every output's own video: the renderer stops
+     * the per-output instances, so the daemon's record of them goes too. */
+    clear_output_media_all();
     app->media_ready = false;
     app->media_pending = true;
     app->media_deadline_ms = monotonic_ms() +
                             (strcmp(kind, "still") == 0 ? HWE_STILL_TIMEOUT_MS : MEDIA_READY_TIMEOUT_MS);
+    return 0;
+}
+
+/* Drive one output's video over IPC (Wallcraft). The renderer must be up:
+ * when the shell still owns the background, the renderer takes over at once
+ * (first pass: no behind-the-shell handoff for a scoped load, the video
+ * shows directly). Returns 0 on success. */
+int hwed_app_set_output_media(const char *output, const char *path, const char *kind) {
+    hwed_app_t *app = &g_app;
+    if (!output || !*output || !path || !*path || !kind || !*kind) {
+        return -1;
+    }
+    if (strcmp(kind, "video") != 0) {
+        return -1;
+    }
+    if (app->intro_active) {
+        return -1;
+    }
+    if (app->handoff_pending) {
+        /* A global video is mid-handoff behind the shell's still; a scoped
+         * load now would race it. Retry once the handoff lands. */
+        return -1;
+    }
+    if (app->engine != HWE_ENGINE_RENDERER) {
+        if (switch_to_renderer(false) != 0) {
+            return -1;
+        }
+    }
+    return load_if_needed(path, kind, output);
+}
+
+int hwed_app_clear_output_media(const char *output) {
+    hwed_app_t *app = &g_app;
+    hwed_output_media_t *slot;
+    int i;
+    if (!output || !*output) {
+        return -1;
+    }
+    slot = find_output_media(output);
+    if (slot) {
+        i = (int)(slot - app->output_media);
+        memmove(&app->output_media[i], &app->output_media[i + 1],
+                (size_t)(app->output_media_count - i - 1) * sizeof(*slot));
+        app->output_media_count--;
+    }
+    /* The entry is gone even when the renderer is down: there is nothing to
+     * re-drive on restart, the driver owns that. */
+    if (hwed_render_is_alive(app->supervisor)) {
+        hwed_supervisor_stop_output(app->supervisor, output);
+    }
+    if (app->output_media_count == 0) {
+        /* The last per-output video is gone: the single source decides the
+         * engine again (a still hands back to the shell). */
+        hwed_app_apply_policy();
+    }
     return 0;
 }
 
@@ -326,6 +424,9 @@ static int switch_to_shell(void) {
     app->render_feeding = 0;
     app->loaded_path[0] = '\0';
     app->loaded_kind[0] = '\0';
+    /* The renderer parks shortly after this, which stops every video
+     * including per-output ones, so their record goes too. */
+    clear_output_media_all();
     app->restore_path[0] = '\0';
     /* Keep the renderer's identical still alive while Quickshell recreates
      * the background surface. On slower boots that takes more than a second. */
@@ -411,6 +512,7 @@ static void cancel_handoff(const char *reason) {
     app->media_pending = false;
     app->loaded_path[0] = '\0';
     app->loaded_kind[0] = '\0';
+    clear_output_media_all();
     if (hwed_render_is_alive(app->supervisor)) {
         hwed_supervisor_stop(app->supervisor);
     }
@@ -1164,7 +1266,7 @@ static void media_failed(void) {
     }
     if (*app->restore_path &&
         strcmp(app->restore_path, app->loaded_path) != 0) {
-        if (load_if_needed(app->restore_path, app->restore_kind) == 0) {
+        if (load_if_needed(app->restore_path, app->restore_kind, NULL) == 0) {
             HWE_INFO("recovered to %s", app->restore_path);
             apply_playback_state();
         }
@@ -1290,7 +1392,7 @@ static void sync_output_skips(void) {
 }
 
 static void finish_media(const char *path, const char *kind) {
-    if (load_if_needed(path, kind) != 0) {
+    if (load_if_needed(path, kind, NULL) != 0) {
         return;
     }
     apply_playback_state();
@@ -1363,6 +1465,17 @@ void hwed_app_apply_policy(void) {
      * Hexciri's shell, so the renderer never starts for one. */
     shell_engine = strcmp(app->source_kind, "still") == 0;
     if (shell_engine) {
+        if (app->output_media_count > 0) {
+            /* A per-output video owns the renderer while any entry exists:
+             * the shell stays suspended, and other outputs show the
+             * renderer's still (the single symlink still). Phase 3a limit:
+             * HWE owns all outputs while any video is active. */
+            if (app->engine != HWE_ENGINE_RENDERER && switch_to_renderer(true) != 0) {
+                return;
+            }
+            apply_playback_state();
+            return;
+        }
         cancel_handoff("the background is a still again");
         if (app->engine != HWE_ENGINE_SHELL) {
             if (login_intro_waiting()) {
@@ -1505,6 +1618,9 @@ void hwed_app_on_renderer_restarted(void) {
     clear_prepared_intro();
     g_app.loaded_path[0] = '\0';
     g_app.loaded_kind[0] = '\0';
+    /* A new renderer has no per-output instances either; the driver
+     * re-drives them. */
+    clear_output_media_all();
     g_app.render_paused = -1;
     g_app.render_feeding = 0;
     g_app.fail_path[0] = '\0';

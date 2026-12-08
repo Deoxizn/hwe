@@ -60,8 +60,8 @@ int hwed_supervisor_feed_stop(struct hwed_supervisor *s) {
 int hwed_supervisor_pause(struct hwed_supervisor *s) { s->paused = true; return 0; }
 int hwed_supervisor_resume(struct hwed_supervisor *s) { s->paused = false; return 0; }
 int hwed_supervisor_load(struct hwed_supervisor *s, const char *path, const char *kind,
-                         const char *from, bool hold) {
-    s->loads++; (void)path; (void)kind; (void)from;
+                         const char *from, bool hold, const char *output) {
+    s->loads++; (void)path; (void)kind; (void)from; (void)output;
     s->last_hold = hold;
     return s->fail_load ? -1 : 0;
 }

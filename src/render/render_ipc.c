@@ -65,6 +65,69 @@ static void send_err(struct hwe_ipc_client *c, const char *msg) {
     client_send(c, line);
 }
 
+/* The optional "output" field of a command ("" when absent). */
+static const char *output_name(yyjson_val *root) {
+    yyjson_val *v = yyjson_obj_get(root, "output");
+    return v && yyjson_is_str(v) ? yyjson_get_str(v) : "";
+}
+
+/* The output the lock feed draws from, or NULL when it draws the shared
+ * global video. */
+static hwe_output_t *feed_output(hwe_app_t *app) {
+    if (app && app->wl) {
+        for (hwe_output_t *out = hwe_wayland_outputs(app->wl); out; out = out->next) {
+            if (out->mpv && hwe_mpv_has_video(out->mpv)) {
+                return out;
+            }
+        }
+    }
+    return NULL;
+}
+
+struct hwe_mpv *hwe_app_feed_mpv(void) {
+    hwe_app_t *app = hwe_app_get();
+    hwe_output_t *out = feed_output(app);
+    return out ? out->mpv : (app ? app->mpv : NULL);
+}
+
+/* An output's own mpv instance, created lazily on its first video load.
+ * Creation is expensive (EGL/CUDA init), so it never happens at startup. */
+static int ensure_output_mpv(hwe_app_t *app, hwe_output_t *out) {
+    if (!out->mpv) {
+        out->mpv = hwe_mpv_new(app->wl);
+        if (!out->mpv) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* Stop each output's own video. A global load or stop supersedes all
+ * per-output media, so their paths clear too. */
+static void stop_output_videos(hwe_app_t *app) {
+    if (!app || !app->wl) {
+        return;
+    }
+    for (hwe_output_t *out = hwe_wayland_outputs(app->wl); out; out = out->next) {
+        if (out->mpv) {
+            hwe_mpv_stop(out->mpv);
+        }
+        out->path[0] = '\0';
+        out->kind[0] = '\0';
+        out->paused = false;
+        out->video_off = false;
+    }
+}
+
+/* Stop every video: the shared global one and each output's own. */
+static void stop_all_video(hwe_app_t *app) {
+    if (!app) {
+        return;
+    }
+    hwe_mpv_stop(app->mpv);
+    stop_output_videos(app);
+}
+
 static void handle_status(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c) {
     hwe_app_t *app = hwe_app_get();
     char *line = NULL;
@@ -78,7 +141,18 @@ static void handle_status(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c) 
                                                           hwe_mpv_ready(app->mpv));
     char skipped[1024] = "";
     char *skipped_json = NULL;
+    /* Per-output media, as a JSON array. "outputs" above stays the output
+     * count (existing consumers read it as an integer); the array lives
+     * under "per_output". Each entry reports what that output actually
+     * shows: its own video, the shared global video, or the global still. */
+    char *per_output = NULL;
     if (!path || !error || !hwdec) { free(path); free(error); free(hwdec); return; }
+    if (asprintf(&per_output, "[") < 0) {
+        free(path);
+        free(error);
+        free(hwdec);
+        return;
+    }
     int mw = 0;
     int mh = 0;
     uint64_t swaps = 0;
@@ -87,15 +161,82 @@ static void handle_status(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c) 
      * renderer was last given an intro: what every screen has shown of it. */
     uint64_t presented = 0;
     bool presented_any = false;
+    bool any_video = app && app->mpv && hwe_mpv_has_video(app->mpv);
     if (app && app->wl) {
         hwe_wayland_outputs_max_size(app->wl, &mw, &mh);
         hwe_wayland_skipped_list(app->wl, skipped, sizeof(skipped));
         for (hwe_output_t *out = hwe_wayland_outputs(app->wl); out; out = out->next) {
+            const char *epath = "";
+            const char *ekind = "";
+            bool eready = false;
+            bool epaused = false;
+            bool evideo = false;
+            double etime = -1.0;
+            char *qname = NULL;
+            char *qpath = NULL;
+            char *next = NULL;
             swaps += out->swaps;
             swap_failures += out->swap_failures;
-            if (out->skip_render || out->drm_off) continue;
-            if (!presented_any || out->intro_swaps < presented) presented = out->intro_swaps;
-            presented_any = true;
+            if (!out->skip_render && !out->drm_off) {
+                if (!presented_any || out->intro_swaps < presented) presented = out->intro_swaps;
+                presented_any = true;
+            }
+            if (out->video_off) {
+                /* A scoped stop hides video here; the global still, if any,
+                 * is what this output shows. */
+                if (app->still && hwe_still_has_image(app->still)) {
+                    epath = app->current_path;
+                    ekind = "still";
+                    eready = true;
+                }
+            } else if (out->mpv && hwe_mpv_has_video(out->mpv)) {
+                epath = out->path;
+                ekind = "video";
+                eready = hwe_mpv_ready(out->mpv);
+                epaused = out->paused;
+                evideo = true;
+                etime = hwe_mpv_time_pos(out->mpv);
+                any_video = true;
+            } else if (app->mpv && hwe_mpv_has_video(app->mpv)) {
+                epath = app->current_path;
+                ekind = "video";
+                eready = hwe_mpv_ready(app->mpv);
+                epaused = app->paused || out->paused;
+                evideo = true;
+                etime = hwe_mpv_time_pos(app->mpv);
+            } else if (app->still && hwe_still_has_image(app->still)) {
+                epath = app->current_path;
+                ekind = "still";
+                eready = true;
+            }
+            qname = hwe_json_quote(out->name);
+            qpath = hwe_json_quote(epath);
+            if (!qname || !qpath) {
+                free(qname);
+                free(qpath);
+                continue;
+            }
+            if (asprintf(&next, "%s%s{\"name\":%s,\"path\":%s,\"kind\":\"%s\",\"ready\":%s,"
+                         "\"paused\":%s,\"has_video\":%s,\"time_pos\":%.3f}",
+                         per_output, strcmp(per_output, "[") == 0 ? "" : ",",
+                         qname, qpath, ekind, eready ? "true" : "false",
+                         epaused ? "true" : "false", evideo ? "true" : "false",
+                         etime) < 0) {
+                free(qname);
+                free(qpath);
+                break;
+            }
+            free(qname);
+            free(qpath);
+            free(per_output);
+            per_output = next;
+        }
+    }
+    {
+        char *closed = NULL;
+        if (asprintf(&closed, "%s]", per_output) >= 0) {
+            free(per_output);
+            per_output = closed;
         }
     }
     skipped_json = hwe_json_quote(skipped);
@@ -103,10 +244,13 @@ static void handle_status(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c) 
         free(path);
         free(error);
         free(hwdec);
+        free(per_output);
         return;
     }
+    struct hwe_mpv *feed_mpv = hwe_app_feed_mpv();
     if (asprintf(&line,
              "{\"status\":\"ok\",\"path\":%s,\"kind\":\"%s\",\"paused\":%s,\"ready\":%s,\"outputs\":%d,"
+             "\"per_output\":%s,"
              "\"max_width\":%d,\"max_height\":%d,\"has_video\":%s,\"has_still\":%s,"
              "\"has_transition\":%s,\"transition_busy\":%s,\"transition_done\":%s,"
              "\"time_pos\":%.3f,\"hwdec\":%s,\"error\":%s,\"skipped\":%s,"
@@ -116,15 +260,16 @@ static void handle_status(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c) 
              app && app->paused ? "true" : "false",
              ready ? "true" : "false",
              app && app->wl ? hwe_wayland_output_count(app->wl) : 0,
-             mw, mh, app && app->mpv && hwe_mpv_has_video(app->mpv) ? "true" : "false",
+             per_output,
+             mw, mh, any_video ? "true" : "false",
              app && app->still && hwe_still_has_image(app->still) ? "true" : "false",
              app && app->transition && hwe_still_has_image(app->transition) ? "true" : "false",
              app && app->transition && hwe_still_busy(app->transition) ? "true" : "false",
              app && app->transition && hwe_still_fade_done(app->transition) ? "true" : "false",
-             app && app->mpv ? hwe_mpv_time_pos(app->mpv) : -1.0,
+             feed_mpv ? hwe_mpv_time_pos(feed_mpv) : -1.0,
              hwdec, error, skipped_json,
              app && app->intro ? "true" : "false",
-              app && app->mpv && hwe_mpv_eof(app->mpv) ? "true" : "false",
+              feed_mpv && hwe_mpv_eof(feed_mpv) ? "true" : "false",
               hwe_drm_dpms_enabled() ? "true" : "false", swaps, swap_failures,
               presented) >= 0)
         client_send(c, line);
@@ -133,6 +278,7 @@ static void handle_status(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c) 
     free(error);
     free(hwdec);
     free(skipped_json);
+    free(per_output);
 }
 
 static void pending_reply(struct hwe_render_ipc *ipc, int ok, const char *message) {
@@ -153,26 +299,35 @@ static void stop_feed_only(hwe_app_t *app) {
     if (app && app->feeding) {
         hwe_feed_stop(app->feed);
         app->feeding = false;
-        hwe_mpv_set_muted(app->mpv, false);
+        /* Mute-all policy: the video stays muted when the feed releases it. */
+        hwe_mpv_set_muted(hwe_app_feed_mpv(), true);
     }
 }
 
 static void stop_feed(hwe_app_t *app) {
     if (app && app->feeding) {
         stop_feed_only(app);
-        hwe_mpv_set_paused(app->mpv, app->paused);
+        hwe_output_t *fout = feed_output(app);
+        struct hwe_mpv *m = fout ? fout->mpv : app->mpv;
+        hwe_mpv_set_paused(m, fout ? fout->paused : app->paused);
         hwe_app_request_render();
     }
 }
 
 static void start_feed(hwe_app_t *app) {
     if (app && app->feed) {
+        hwe_output_t *fout = feed_output(app);
+        struct hwe_mpv *m = fout ? fout->mpv : app->mpv;
         hwe_still_unload(app->transition);
         hwe_feed_start(app->feed);
         app->feeding = true;
-        app->paused = false;
-        hwe_mpv_set_muted(app->mpv, true);
-        hwe_mpv_set_paused(app->mpv, !hwe_feed_has_clients(app->feed));
+        if (fout) {
+            fout->paused = false;
+        } else {
+            app->paused = false;
+        }
+        hwe_mpv_set_muted(m, true);
+        hwe_mpv_set_paused(m, !hwe_feed_has_clients(app->feed));
     }
 }
 
@@ -181,7 +336,31 @@ static void pause_playback(hwe_app_t *app) {
         app->paused = true;
         stop_feed(app);
         hwe_mpv_set_paused(app->mpv, true);
+        /* A global pause pauses every output's video too. */
+        if (app->wl) {
+            for (hwe_output_t *out = hwe_wayland_outputs(app->wl); out; out = out->next) {
+                out->paused = true;
+                if (out->mpv) {
+                    hwe_mpv_set_paused(out->mpv, true);
+                }
+            }
+        }
     }
+}
+
+/* Pause or resume one output. A global video showing on that output honours
+ * the per-output flag in the render loop (app->paused || out->paused). */
+static bool scope_pause(hwe_app_t *app, const char *output, bool paused) {
+    hwe_output_t *out = app && app->wl ? hwe_wayland_output_by_name(app->wl, output) : NULL;
+    if (!out) {
+        return false;
+    }
+    out->paused = paused;
+    if (out->mpv) {
+        hwe_mpv_set_paused(out->mpv, paused);
+    }
+    hwe_app_request_render();
+    return true;
 }
 
 static void handle_load(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c, yyjson_val *root) {
@@ -198,6 +377,17 @@ static void handle_load(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c, yy
     vkind = yyjson_obj_get(root, "kind");
     path = vpath && yyjson_is_str(vpath) ? yyjson_get_str(vpath) : "";
     kind = vkind && yyjson_is_str(vkind) ? yyjson_get_str(vkind) : "";
+    /* Optional "output": absent means all outputs (the old single-video
+     * behaviour); present means only that output plays this video. */
+    const char *output = output_name(root);
+    hwe_output_t *out = NULL;
+    if (*output) {
+        out = hwe_wayland_output_by_name(app->wl, output);
+        if (!out) {
+            send_err(c, "unknown output");
+            return;
+        }
+    }
     struct stat st;
     if (!hwe_json_path(vpath) || path[0] != '/' || stat(path, &st) != 0 ||
         !S_ISREG(st.st_mode) || access(path, R_OK) != 0) {
@@ -212,18 +402,57 @@ static void handle_load(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c, yy
         bool once = yyjson_is_bool(vonce) && yyjson_get_bool(vonce);
         bool mute = yyjson_is_bool(vmute) && yyjson_get_bool(vmute);
         bool prepare = yyjson_get_bool(yyjson_obj_get(root, "prepare"));
+        /* Intros and prepared frames are global: they play on every output. */
+        if (out && (once || prepare)) {
+            send_err(c, "intro/prepare loads are global, no output");
+            return;
+        }
+        struct hwe_mpv *m;
+        if (out) {
+            if (ensure_output_mpv(app, out) != 0) {
+                send_err(c, "video load failed");
+                return;
+            }
+            m = out->mpv;
+        } else {
+            m = app->mpv;
+        }
         if (vfrom && (!hwe_json_path(vfrom) || from[0] != '/' || stat(from, &st) != 0 ||
                       !S_ISREG(st.st_mode) || access(from, R_OK) != 0)) {
             HWE_WARN("Transition image is not a readable local file");
             from = "";
         }
-        if (hwe_mpv_load(app->mpv, path, !once && !prepare) != 0) {
+        if (hwe_mpv_load(m, path, !once && !prepare) != 0) {
             send_err(c, "video load failed");
             return;
         }
+        if (!out && !prepare) {
+            /* A global video supersedes every output's own video, except
+             * while preparing an intro offscreen (its load must not blank
+             * outputs that keep their own video under the held frame).
+             * Only once the new video is known to load, so a rejected load
+             * leaves the previous media playing. */
+            stop_output_videos(app);
+        }
         if (once) hwe_wayland_mark_intro(app->wl);
         ipc->load_error[0] = '\0';
-        hwe_mpv_set_muted(app->mpv, mute || app->feeding);
+        /* HWE backgrounds are wallpapers: muted, always (Devi 2026-12-07).
+         * The "mute" flag is accepted for compat and ignored. */
+        (void)mute;
+        hwe_mpv_set_muted(m, true);
+        if (out) {
+            /* Per-output loads skip the global transition/still machinery:
+             * the fade is a shared still overlay, and other outputs may
+             * still be showing the global still. */
+            out->paused = false;
+            out->video_off = false;
+            hwe_mpv_set_paused(m, false);
+            snprintf(out->path, sizeof(out->path), "%s", path);
+            snprintf(out->kind, sizeof(out->kind), "video");
+            hwe_app_request_render();
+            send_ok(c, NULL);
+            return;
+        }
         app->preparing = prepare;
         if (prepare) {
             app->paused = true;
@@ -263,6 +492,13 @@ static void handle_load(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c, yy
         return;
     }
     if (strcmp(kind, "still") == 0) {
+        /* Stills stay global: the still renderer is shared, only video goes
+         * per-output. A caller that wants a still on one output stops that
+         * output's video instead (hwe stop <output>). */
+        if (out) {
+            send_err(c, "still loads are global, no output");
+            return;
+        }
         app->preparing = false;
         int max_w = 0;
         int max_h = 0;
@@ -345,12 +581,37 @@ static void handle_command(void *context, struct hwe_ipc_client *c, const char *
     } else if (strcmp(cmd, "snapshot") == 0) {
         yyjson_val *vpath = yyjson_obj_get(root, "path");
         const char *path = yyjson_get_str(vpath);
+        const char *output = output_name(root);
         int w = 0, h = 0;
-        if (app && !app->preparing && !app->feeding && hwe_mpv_ready(app->mpv) &&
+        struct hwe_mpv *m = app ? app->mpv : NULL;
+        if (*output) {
+            hwe_output_t *out = app && app->wl ? hwe_wayland_output_by_name(app->wl, output) : NULL;
+            if (!out) {
+                send_err(c, "unknown output");
+            } else if (out->mpv && hwe_mpv_has_video(out->mpv)) {
+                m = out->mpv;
+                hwe_output_buffer_size(out, &w, &h);
+                if (app && !app->preparing && !app->feeding && hwe_mpv_ready(m) &&
+                    hwe_json_path(vpath) && path[0] == '/') {
+                    if (hwe_mpv_snapshot(m, path, w, h) == 0) send_ok(c, NULL);
+                    else send_err(c, "snapshot failed");
+                } else send_err(c, "no exposed video frame");
+            } else if (app && app->mpv && hwe_mpv_has_video(app->mpv)) {
+                /* This output shows the shared global video. */
+                m = app->mpv;
+                hwe_output_buffer_size(out, &w, &h);
+                if (!app->preparing && !app->feeding && hwe_mpv_ready(m) &&
+                    !hwe_still_has_image(app->still) && !hwe_still_has_image(app->transition) &&
+                    hwe_json_path(vpath) && path[0] == '/') {
+                    if (hwe_mpv_snapshot(m, path, w, h) == 0) send_ok(c, NULL);
+                    else send_err(c, "snapshot failed");
+                } else send_err(c, "no exposed video frame");
+            } else send_err(c, "no exposed video frame");
+        } else if (app && !app->preparing && !app->feeding && hwe_mpv_ready(m) &&
             !hwe_still_has_image(app->still) && !hwe_still_has_image(app->transition) &&
             hwe_json_path(vpath) && path[0] == '/') {
             hwe_wayland_outputs_max_size(app->wl, &w, &h);
-            if (hwe_mpv_snapshot(app->mpv, path, w, h) == 0) send_ok(c, NULL);
+            if (hwe_mpv_snapshot(m, path, w, h) == 0) send_ok(c, NULL);
             else send_err(c, "snapshot failed");
         } else send_err(c, "no exposed video frame");
     } else if (strcmp(cmd, "intro-finish") == 0) {
@@ -383,15 +644,35 @@ static void handle_command(void *context, struct hwe_ipc_client *c, const char *
         }
         send_ok(c, NULL);
     } else if (strcmp(cmd, "pause") == 0) {
-        pause_playback(app);
-        send_ok(c, NULL);
+        const char *output = output_name(root);
+        if (*output) {
+            if (!scope_pause(app, output, true)) send_err(c, "unknown output");
+            else send_ok(c, NULL);
+        } else {
+            pause_playback(app);
+            send_ok(c, NULL);
+        }
     } else if (strcmp(cmd, "resume") == 0) {
-        if (app) {
+        const char *output = output_name(root);
+        if (*output) {
+            if (!scope_pause(app, output, false)) send_err(c, "unknown output");
+            else send_ok(c, NULL);
+        } else if (app) {
             app->paused = false;
             hwe_mpv_set_paused(app->mpv, false);
+            if (app->wl) {
+                for (hwe_output_t *out = hwe_wayland_outputs(app->wl); out; out = out->next) {
+                    out->paused = false;
+                    if (out->mpv) {
+                        hwe_mpv_set_paused(out->mpv, false);
+                    }
+                }
+            }
             hwe_app_request_render();
+            send_ok(c, NULL);
+        } else {
+            send_ok(c, NULL);
         }
-        send_ok(c, NULL);
     } else if (strcmp(cmd, "feed") == 0) {
         start_feed(app);
         send_ok(c, NULL);
@@ -399,9 +680,29 @@ static void handle_command(void *context, struct hwe_ipc_client *c, const char *
         stop_feed(app);
         send_ok(c, NULL);
     } else if (strcmp(cmd, "stop") == 0 || strcmp(cmd, "park") == 0) {
-        if (app) {
+        const char *output = output_name(root);
+        bool scoped = *output && strcmp(cmd, "stop") == 0;
+        if (scoped) {
+            /* Scoped stop: this output's video ends, and the global video
+             * does not show here either (video_off). Wallcraft unsuspends
+             * and draws its own still on the output. */
+            hwe_output_t *out = app && app->wl ? hwe_wayland_output_by_name(app->wl, output) : NULL;
+            if (!out) {
+                send_err(c, "unknown output");
+            } else {
+                if (out->mpv) {
+                    hwe_mpv_stop(out->mpv);
+                }
+                out->path[0] = '\0';
+                out->kind[0] = '\0';
+                out->paused = false;
+                out->video_off = true;
+                hwe_app_request_render();
+                send_ok(c, NULL);
+            }
+        } else if (app) {
             stop_feed_only(app);
-            hwe_mpv_stop(app->mpv);
+            stop_all_video(app);
             hwe_still_unload(app->transition);
             hwe_still_unload(app->still);
             app->current_path[0] = '\0';
@@ -411,9 +712,11 @@ static void handle_command(void *context, struct hwe_ipc_client *c, const char *
             app->preparing = strcmp(cmd, "park") == 0;
             hwe_app_request_render();
         }
-        pending_reply(ipc, 0, "load cancelled");
-        ipc->load_error[0] = '\0';
-        send_ok(c, NULL);
+        if (!scoped) {
+            pending_reply(ipc, 0, "load cancelled");
+            ipc->load_error[0] = '\0';
+            send_ok(c, NULL);
+        }
     } else if (strcmp(cmd, "cancel-load") == 0) {
         if (app && *ipc->pending_path) {
             hwe_still_cancel(app->still);
@@ -567,7 +870,8 @@ void hwe_render_ipc_poll_still(struct hwe_render_ipc *ipc) {
     }
     if (rc > 0) {
         stop_feed(app);
-        hwe_mpv_stop(app->mpv);
+        /* A global still replaces every video, per-output ones included. */
+        stop_all_video(app);
         hwe_still_unload(app->transition);
         snprintf(app->current_path, sizeof(app->current_path), "%s", ipc->pending_path);
         snprintf(app->current_kind, sizeof(app->current_kind), "still");

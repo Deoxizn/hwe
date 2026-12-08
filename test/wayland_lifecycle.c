@@ -59,12 +59,15 @@ void hwe_egl_destroy_output(struct hwe_egl *egl, struct hwe_output *out) {
 hwe_app_t *hwe_app_get(void) { return &app; }
 void hwe_app_request_render(void) {}
 bool hwe_still_has_image(struct hwe_still *still) { (void)still; return false; }
+static int mpv_frees;
+void hwe_mpv_free(struct hwe_mpv *m) { if (m) mpv_frees++; }
 
 int main(void) {
     app.egl = (struct hwe_egl *)(uintptr_t)3;
     for (failure = 0; failure <= 3; failure++) {
         memset(proxies, 0, sizeof(proxies));
         proxy_count = windows = surfaces = created_w = created_h = 0;
+        mpv_frees = 0;
         struct hwe_wayland wl = {0};
         wl.compositor = (struct wl_compositor *)(uintptr_t)4;
         wl.layer_shell = (struct zwlr_layer_shell_v1 *)(uintptr_t)5;
@@ -86,7 +89,10 @@ int main(void) {
             } else {
                 CHECK(!out->egl_window && !out->egl_surface && windows == 0 && surfaces == 0);
             }
+            /* An output's own video instance goes with it. */
+            out->mpv = (struct hwe_mpv *)(uintptr_t)9;
             output_free(&wl, out);
+            CHECK(mpv_frees == 1);
         }
         CHECK(wl.output_count == 0 && wl.outputs == NULL && windows == 0 && surfaces == 0);
         for (int i = 0; i < proxy_count; i++) CHECK(!proxies[i].alive);

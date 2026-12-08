@@ -281,24 +281,28 @@ int hwed_supervisor_send(struct hwed_supervisor *s, const char *line, char *repl
 }
 
 int hwed_supervisor_load(struct hwed_supervisor *s, const char *path, const char *kind,
-                         const char *from, bool hold) {
+                         const char *from, bool hold, const char *output) {
     char *line = NULL;
     char reply[8192];
     char *qp = hwe_json_quote(path), *qk = hwe_json_quote(kind);
     char *qf = from && *from ? hwe_json_quote(from) : NULL;
+    char *qo = output && *output ? hwe_json_quote(output) : NULL;
     int rc = -1;
     if (qp && qk) {
         if (qf) {
-            if (asprintf(&line, "{\"cmd\":\"load\",\"path\":%s,\"kind\":%s,\"from\":%s,\"hold\":%s}",
-                         qp, qk, qf, hold ? "true" : "false") >= 0)
+            if (asprintf(&line, "{\"cmd\":\"load\",\"path\":%s,\"kind\":%s,\"from\":%s,\"hold\":%s%s%s}",
+                         qp, qk, qf, hold ? "true" : "false",
+                         qo ? ",\"output\":" : "", qo ? qo : "") >= 0)
                 rc = hwed_supervisor_send(s, line, reply, sizeof(reply));
-        } else if (asprintf(&line, "{\"cmd\":\"load\",\"path\":%s,\"kind\":%s,\"async\":true}", qp, qk) >= 0) {
+        } else if (asprintf(&line, "{\"cmd\":\"load\",\"path\":%s,\"kind\":%s,\"async\":true%s%s}",
+                            qp, qk, qo ? ",\"output\":" : "", qo ? qo : "") >= 0) {
             rc = hwed_supervisor_send(s, line, reply, sizeof(reply));
         }
     }
     free(qp);
     free(qk);
     free(qf);
+    free(qo);
     free(line);
     if (rc != 0) return -1;
     if (!hwe_json_ok(reply)) {
@@ -331,6 +335,18 @@ int hwed_supervisor_feed_stop(struct hwed_supervisor *s) {
 
 int hwed_supervisor_stop_render(struct hwed_supervisor *s) {
     return send_ok(s, "{\"cmd\":\"stop\"}");
+}
+
+int hwed_supervisor_stop_output(struct hwed_supervisor *s, const char *output) {
+    char *line = NULL;
+    char *qo = hwe_json_quote(output ? output : "");
+    int rc = -1;
+    if (qo && asprintf(&line, "{\"cmd\":\"stop\",\"output\":%s}", qo) >= 0) {
+        rc = send_ok(s, line);
+    }
+    free(qo);
+    free(line);
+    return rc;
 }
 
 int hwed_supervisor_intro_show(struct hwed_supervisor *s) {

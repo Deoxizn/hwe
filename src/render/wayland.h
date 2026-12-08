@@ -9,6 +9,7 @@
 struct hwe_wayland;
 struct hwe_egl;
 struct hwe_output;
+struct hwe_mpv;
 
 typedef struct hwe_output {
     struct hwe_wayland *owner;
@@ -48,6 +49,18 @@ typedef struct hwe_output {
     int egl_w;
     int egl_h;
     int swap_interval_set;
+    /* Per-output video (Part 2): a lazily created mpv instance that plays
+     * this output's own video. NULL until this output first plays video;
+     * creation is expensive (EGL/CUDA init) so it never happens at startup.
+     * The shared global video in hwe_app_t covers outputs with no mpv. */
+    struct hwe_mpv *mpv;
+    char path[4096]; /* video path for this output ("" when none) */
+    char kind[16];   /* "video" | "" */
+    bool paused;     /* per-output pause (fullscreen on this monitor) */
+    /* A scoped stop turned this output's video off: the global video does not
+     * show here either. Cleared by the next load for this output, or by a
+     * global load. */
+    bool video_off;
     struct hwe_output *next;
 } hwe_output_t;
 
@@ -73,6 +86,7 @@ void hwe_wayland_set_skipped(struct hwe_wayland *wl, const char *names);
 void hwe_wayland_skipped_list(struct hwe_wayland *wl, char *out, size_t out_len);
 
 hwe_output_t *hwe_wayland_outputs(struct hwe_wayland *wl);
+hwe_output_t *hwe_wayland_output_by_name(struct hwe_wayland *wl, const char *name);
 int hwe_wayland_output_count(struct hwe_wayland *wl);
 void hwe_wayland_mark_intro(struct hwe_wayland *wl);
 

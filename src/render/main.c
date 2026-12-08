@@ -27,6 +27,9 @@ static hwe_app_t g_app;
 static int g_sigpipe[2];
 static int g_last_max_w = -1;
 static int g_last_max_h = -1;
+/* Poll-set room for one mpv instance per output plus the shared global one.
+ * 32 outputs is far past any real setup; more outputs just share the global. */
+#define HWE_RENDER_MAX_OUTPUTS 32
 
 hwe_app_t *hwe_app_get(void) {
     return &g_app;
@@ -74,6 +77,12 @@ static void cleanup(void) {
     hwe_feed_free(g_app.feed);
     hwe_still_free(g_app.transition);
     hwe_still_free(g_app.still);
+    if (g_app.wl) {
+        for (hwe_output_t *out = hwe_wayland_outputs(g_app.wl); out; out = out->next) {
+            hwe_mpv_free(out->mpv);
+            out->mpv = NULL;
+        }
+    }
     hwe_mpv_free(g_app.mpv);
     hwe_wayland_destroy_outputs(g_app.wl);
     hwe_egl_free(g_app.egl);
@@ -228,14 +237,30 @@ int main(int argc, char **argv) {
         }
         int ipcfd = hwe_render_ipc_fd(g_app.ipc);
         int feedfd = hwe_feed_fd(g_app.feed);
-        int mpvfd = hwe_mpv_fd(g_app.mpv);
         int stillfd = hwe_still_fd(g_app.still);
         int transitionfd = hwe_still_fd(g_app.transition);
-        struct pollfd pfds[7 + HWE_IPC_MAX_CLIENTS + HWE_FEED_MAX_CLIENTS];
+        /* One mpv instance per output that plays video, plus the shared
+         * global instance. Instances are created lazily on first load, so
+         * this list grows with the outputs that actually play video. */
+        struct hwe_mpv *mpv_list[HWE_RENDER_MAX_OUTPUTS + 1];
+        bool mpv_fired[HWE_RENDER_MAX_OUTPUTS + 1];
+        int n_mpv = 0;
+        if (g_app.mpv) {
+            mpv_list[n_mpv++] = g_app.mpv;
+        }
+        for (hwe_output_t *out = hwe_wayland_outputs(g_app.wl);
+             out && n_mpv < HWE_RENDER_MAX_OUTPUTS + 1; out = out->next) {
+            if (out->mpv) {
+                mpv_list[n_mpv++] = out->mpv;
+            }
+        }
+        for (int j = 0; j < n_mpv; j++) {
+            mpv_fired[j] = false;
+        }
+        struct pollfd pfds[7 + HWE_IPC_MAX_CLIENTS + HWE_FEED_MAX_CLIENTS + HWE_RENDER_MAX_OUTPUTS];
         int n = 0;
         int wl_pfd_idx = -1;
         int rc;
-        bool mpv_ready = false;
         pfds[n].fd = g_sigpipe[0];
         pfds[n].events = POLLIN;
         n++;
@@ -255,10 +280,13 @@ int main(int argc, char **argv) {
             pfds[n].events = POLLIN;
             n++;
         }
-        if (mpvfd >= 0) {
-            pfds[n].fd = mpvfd;
-            pfds[n].events = POLLIN;
-            n++;
+        for (int j = 0; j < n_mpv; j++) {
+            int fd = hwe_mpv_fd(mpv_list[j]);
+            if (fd >= 0) {
+                pfds[n].fd = fd;
+                pfds[n].events = POLLIN;
+                n++;
+            }
         }
         if (stillfd >= 0) {
             pfds[n].fd = stillfd;
@@ -313,8 +341,14 @@ int main(int argc, char **argv) {
                 hwe_render_ipc_accept(g_app.ipc);
             } else if (pfds[i].fd == feedfd) {
                 hwe_feed_accept(g_app.feed);
-            } else if (pfds[i].fd == mpvfd) {
-                mpv_ready = true;
+            } else {
+                /* Still/transition fds only wake the poll; mpv fds mark
+                 * their own instance ready. */
+                for (int j = 0; j < n_mpv; j++) {
+                    if (pfds[i].fd == hwe_mpv_fd(mpv_list[j])) {
+                        mpv_fired[j] = true;
+                    }
+                }
             }
         }
         if (!g_app.running) break;
@@ -323,15 +357,20 @@ int main(int argc, char **argv) {
         if (hwe_still_busy(g_app.transition) && hwe_still_poll(g_app.transition) != 0) {
             hwe_app_request_render();
         }
-        hwe_feed_poll_clients(g_app.feed, g_app.mpv);
-        if (mpvfd >= 0 && mpv_ready && hwe_mpv_process_updates(g_app.mpv)) {
-            if (g_app.preparing && !hwe_mpv_ready(g_app.mpv)) {
+        struct hwe_mpv *feed_mpv = hwe_app_feed_mpv();
+        hwe_feed_poll_clients(g_app.feed, feed_mpv);
+        for (int j = 0; j < n_mpv; j++) {
+            struct hwe_mpv *m = mpv_list[j];
+            if (!mpv_fired[j] || !hwe_mpv_process_updates(m)) {
+                continue;
+            }
+            if (m == g_app.mpv && g_app.preparing && !hwe_mpv_ready(m)) {
                 hwe_wayland_outputs_max_size(g_app.wl, &max_w, &max_h);
-                if (hwe_mpv_prepare_frame(g_app.mpv, max_w, max_h) == 0)
-                    hwe_mpv_report_swap(g_app.mpv);
-            } else if (g_app.feeding) {
-                if (hwe_feed_publish(g_app.feed, g_app.mpv) == 0) {
-                    hwe_mpv_report_swap(g_app.mpv);
+                if (hwe_mpv_prepare_frame(m, max_w, max_h) == 0)
+                    hwe_mpv_report_swap(m);
+            } else if (g_app.feeding && m == feed_mpv) {
+                if (hwe_feed_publish(g_app.feed, m) == 0) {
+                    hwe_mpv_report_swap(m);
                 }
             } else {
                 hwe_app_request_render();

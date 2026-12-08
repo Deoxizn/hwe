@@ -150,6 +150,13 @@ static void tick(void) {
             if (hwe_mpv_prepare_frame(app.mpv, 128, 72) == 0) hwe_mpv_report_swap(app.mpv);
         } else hwe_app_request_render();
     }
+    /* Per-output instances get their updates too; without this their frames
+     * never arrive and their outputs never draw. */
+    for (int i = 0; i < 2; i++) {
+        if (outputs[i].mpv && hwe_mpv_process_updates(outputs[i].mpv)) {
+            hwe_app_request_render();
+        }
+    }
     for (int i = 0; i < 2; i++) {
         if (callbacks_enabled && outputs[i].frame_callback) frame_done(&outputs[i], outputs[i].frame_callback, 0);
     }
@@ -217,6 +224,23 @@ static void command(const char *line) {
     CHECK(strstr(reply, "\"status\":\"ok\""));
 }
 
+static void command_err(const char *line) {
+    CHECK(hwe_ipc_send_line(client, line) == 0);
+    struct pollfd pfd = {.fd = client, .events = POLLIN};
+    int64_t deadline = now_ms() + 5000;
+    while (poll(&pfd, 1, 0) == 0 && now_ms() < deadline) tick();
+    char reply[8192];
+    CHECK(hwe_ipc_recv_line(client, reply, sizeof(reply)) == 0);
+    if (!strstr(reply, "\"status\":\"error\"")) fprintf(stderr, "command %s: %s\n", line, reply);
+    CHECK(strstr(reply, "\"status\":\"error\""));
+}
+
+static void await_output_video(hwe_output_t *out) {
+    int64_t deadline = now_ms() + 5000;
+    while ((!out->mpv || !hwe_mpv_ready(out->mpv)) && now_ms() < deadline) tick();
+    CHECK(out->mpv && hwe_mpv_ready(out->mpv));
+}
+
 static void still(void) {
     char line[1024];
     command("{\"cmd\":\"fade\",\"ms\":0}");
@@ -256,6 +280,10 @@ static void make_media(void) {
     char *mp4[] = {"ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=128x72:r=30:d=3",
                    "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p", path, NULL};
     CHECK(hwe_spawn_capture("ffmpeg", mp4, log, sizeof(log), 10000) == 0);
+    snprintf(path, sizeof(path), "%s/red.mp4", root);
+    char *red[] = {"ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=128x72:r=30:d=3",
+                   "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p", path, NULL};
+    CHECK(hwe_spawn_capture("ffmpeg", red, log, sizeof(log), 10000) == 0);
 }
 
 int main(void) {
@@ -697,6 +725,74 @@ int main(void) {
     verify(!fade_opaque && outputs[0].opaque && outputs[1].opaque && hwe_still_opaque(app.still),
            "a still marks the surface opaque only after its fade");
 
+    /* Per-output video (Part 2): one output plays its own video while the
+     * other keeps the shared global video. */
+    video(0);
+    await_video();
+    snprintf(line, sizeof(line), "{\"cmd\":\"load\",\"path\":\"%s/blue.mp4\",\"kind\":\"video\",\"output\":\"NOPE\"}", root);
+    command_err(line);
+    verify(outputs[0].mpv == NULL && outputs[1].mpv == NULL,
+           "a load for an unknown output creates no mpv");
+    snprintf(line, sizeof(line), "{\"cmd\":\"load\",\"path\":\"%s/red.mp4\",\"kind\":\"video\",\"output\":\"HWE-TEST-1\"}", root);
+    command(line);
+    verify(outputs[1].mpv && outputs[0].mpv == NULL,
+           "a scoped load creates only that output's mpv");
+    {
+        char red_path[4096];
+        snprintf(red_path, sizeof(red_path), "%s/red.mp4", root);
+        verify(strcmp(outputs[1].path, red_path) == 0 && strcmp(outputs[1].kind, "video") == 0,
+               "a scoped load records the output's path and kind");
+    }
+    await_output_video(&outputs[1]);
+    run_ms(300);
+    verify(samples[0][2] > 240 && samples[0][0] < 10 && samples[1][0] > 240 && samples[1][2] < 10,
+           "each output shows its own video at the same time");
+    command("{\"cmd\":\"pause\",\"output\":\"HWE-TEST-1\"}");
+    verify(outputs[1].paused && !outputs[0].paused,
+           "a scoped pause sets only that output's flag");
+    run_ms(150);
+    verify(samples[1][0] > 240 && samples[1][2] < 10,
+           "a paused output keeps showing its frozen frame");
+    command("{\"cmd\":\"resume\",\"output\":\"HWE-TEST-1\"}");
+    verify(!outputs[1].paused, "a scoped resume clears that output's flag");
+    CHECK(hwe_ipc_send_line(client, "{\"cmd\":\"status\"}") == 0);
+    hwe_render_ipc_poll_clients(app.ipc);
+    char per_status[8192];
+    CHECK(hwe_ipc_recv_line(client, per_status, sizeof(per_status)) == 0);
+    doc = yyjson_read(per_status, strlen(per_status), 0);
+    CHECK(doc);
+    state = yyjson_doc_get_root(doc);
+    yyjson_val *per = yyjson_obj_get(state, "per_output");
+    verify(yyjson_is_arr(per) && yyjson_arr_size(per) == 2,
+           "status reports one entry per output");
+    if (yyjson_is_arr(per) && yyjson_arr_size(per) == 2) {
+        yyjson_val *first = yyjson_arr_get(per, 0);
+        yyjson_val *second = yyjson_arr_get(per, 1);
+        verify(yyjson_equals_str(yyjson_obj_get(first, "name"), "HWE-TEST-0") &&
+               yyjson_equals_str(yyjson_obj_get(first, "kind"), "video") &&
+               yyjson_equals_str(yyjson_obj_get(second, "name"), "HWE-TEST-1") &&
+               yyjson_equals_str(yyjson_obj_get(second, "kind"), "video") &&
+               yyjson_get_bool(yyjson_obj_get(second, "has_video")),
+               "status per-output entries name each output's video");
+    }
+    yyjson_doc_free(doc);
+    command("{\"cmd\":\"stop\",\"output\":\"HWE-TEST-1\"}");
+    verify(outputs[1].video_off && !*outputs[1].path && !*outputs[1].kind,
+           "a scoped stop clears that output's video");
+    run_ms(150);
+    verify(samples[1][0] < 10 && samples[1][2] < 10,
+           "a stopped output no longer shows the global video either");
+    snprintf(line, sizeof(line), "{\"cmd\":\"load\",\"path\":\"%s/red.mp4\",\"kind\":\"video\",\"output\":\"HWE-TEST-1\"}", root);
+    command(line);
+    await_output_video(&outputs[1]);
+    video(0);
+    await_video();
+    run_ms(200);
+    verify(!hwe_mpv_has_video(outputs[1].mpv) && !*outputs[1].path,
+           "a global load stops the per-output video");
+    verify(samples[0][2] > 240 && samples[0][0] < 10 && samples[1][2] > 240 && samples[1][0] < 10,
+           "a global load shows the same video on every output again");
+
     close(client);
     hwe_render_ipc_free(app.ipc);
     hwe_still_free(app.transition);
@@ -705,6 +801,7 @@ int main(void) {
     for (int i = 0; i < 2; i++) {
         if (outputs[i].frame_callback) wl_callback_destroy(outputs[i].frame_callback);
         wl_proxy_destroy((struct wl_proxy *)outputs[i].surface);
+        hwe_mpv_free(outputs[i].mpv);
         hwe_egl_destroy_output(app.egl, &outputs[i]);
     }
     hwe_egl_free(app.egl);

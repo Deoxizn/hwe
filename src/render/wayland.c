@@ -299,6 +299,11 @@ static void output_free(struct hwe_wayland *wl, hwe_output_t *out) {
     if (out->wl_output) {
         wl_output_destroy(out->wl_output);
     }
+    /* A hot-unplugged output drops its own video instance with it. At
+     * shutdown the renderer's cleanup frees these first, so this is a
+     * no-op there. */
+    hwe_mpv_free(out->mpv);
+    out->mpv = NULL;
     hwe_drm_connector_close(&out->drm_conn);
     for (link = &wl->outputs; *link; link = &(*link)->next) {
         if (*link == out) {
@@ -714,9 +719,10 @@ static void output_set_opaque(hwe_output_t *out, bool opaque) {
 void hwe_wayland_render_pending(struct hwe_wayland *wl) {
     hwe_app_t *app;
     hwe_output_t *out;
-    int want_video = 0;
-    int rendered_video = 0;
     bool rendered_transition = false;
+    /* One report_swap per mpv instance that drew a playing video this pass. */
+    struct hwe_mpv *rendered[32];
+    int n_rendered = 0;
     if (!wl) {
         return;
     }
@@ -733,7 +739,6 @@ void hwe_wayland_render_pending(struct hwe_wayland *wl) {
         hwe_wayland_flush(wl);
         return;
     }
-    want_video = app->mpv && hwe_mpv_has_video(app->mpv) && !app->paused;
     {
         int need_frame_cb = (app->still && hwe_still_has_image(app->still) &&
                              hwe_still_needs_frames(app->still)) ||
@@ -749,6 +754,21 @@ void hwe_wayland_render_pending(struct hwe_wayland *wl) {
             /* mpv writes opaque video frames, and a still that fades over
              * them keeps the alpha at 1. */
             bool opaque = true;
+            /* The video this output shows: its own mpv when it has one,
+             * else the shared global video. A scoped stop hides both. */
+            struct hwe_mpv *eff = NULL;
+            bool eff_paused = false;
+            bool want_video = false;
+            if (!out->video_off) {
+                if (out->mpv && hwe_mpv_has_video(out->mpv)) {
+                    eff = out->mpv;
+                    eff_paused = out->paused;
+                } else if (app->mpv && hwe_mpv_has_video(app->mpv)) {
+                    eff = app->mpv;
+                    eff_paused = app->paused || out->paused;
+                }
+            }
+            want_video = eff && !eff_paused;
             if (!out->configured || !out->frame_pending || !out->egl_surface) {
                 continue;
             }
@@ -760,7 +780,7 @@ void hwe_wayland_render_pending(struct hwe_wayland *wl) {
                 hwe_still_has_image(app->transition)) {
                 hwe_still_render_opaque(app->transition, out);
                 opaque = hwe_still_opaque(app->transition);
-            } else if (want_video && !hwe_mpv_has_frame(app->mpv)) {
+            } else if (want_video && !hwe_mpv_has_frame(eff)) {
                 /* Until mpv has decoded a frame, drawing the video renders
                  * black. Hold the outgoing still, or leave the surface as it
                  * is: a new one stays unmapped over the shell's still. */
@@ -772,13 +792,13 @@ void hwe_wayland_render_pending(struct hwe_wayland *wl) {
                     continue;
                 }
             } else if (want_video) {
-                hwe_mpv_render_output(app->mpv, out);
+                hwe_mpv_render_output(eff, out);
                 video_drawn = true;
             } else if (app->still && hwe_still_has_image(app->still)) {
                 fading = !hwe_still_render_output(app->still, out);
                 opaque = !fading && hwe_still_opaque(app->still) && !hwe_still_fades_out(app->still);
-            } else if (app->mpv && hwe_mpv_has_video(app->mpv)) {
-                hwe_mpv_render_output(app->mpv, out);
+            } else if (eff) {
+                hwe_mpv_render_output(eff, out);
                 video_drawn = true;
             } else if (app->transition && hwe_still_has_image(app->transition)) {
                 /* The prepared outgoing still is the renderer's first buffer
@@ -836,10 +856,18 @@ void hwe_wayland_render_pending(struct hwe_wayland *wl) {
                                  !hwe_still_held(app->transition)))) {
                 out->intro_swaps++;
             }
-            if (video_drawn) rendered_video = 1;
+            if (video_drawn && want_video) {
+                /* A paused video draws its frozen frame but needs no next
+                 * frame, so only a playing instance gets a swap report. */
+                bool seen = false;
+                for (int i = 0; i < n_rendered; i++) {
+                    if (rendered[i] == eff) seen = true;
+                }
+                if (!seen && n_rendered < 32) rendered[n_rendered++] = eff;
+            }
             if (transition_drawn) rendered_transition = true;
         }
-        if (want_video && rendered_video) hwe_mpv_report_swap(app->mpv);
+        for (int i = 0; i < n_rendered; i++) hwe_mpv_report_swap(rendered[i]);
     }
     if (rendered_transition && hwe_still_has_image(app->transition) &&
         hwe_still_fade_done(app->transition) && hwe_still_fades_out(app->transition)) {
@@ -864,6 +892,19 @@ bool hwe_wayland_has_pending_retry(struct hwe_wayland *wl) {
 
 hwe_output_t *hwe_wayland_outputs(struct hwe_wayland *wl) {
     return wl ? wl->outputs : NULL;
+}
+
+hwe_output_t *hwe_wayland_output_by_name(struct hwe_wayland *wl, const char *name) {
+    hwe_output_t *out;
+    if (!wl || !name || !*name) {
+        return NULL;
+    }
+    for (out = wl->outputs; out; out = out->next) {
+        if (strcmp(out->name, name) == 0) {
+            return out;
+        }
+    }
+    return NULL;
 }
 
 int hwe_wayland_output_count(struct hwe_wayland *wl) {

@@ -298,9 +298,11 @@ struct hwe_mpv *hwe_mpv_new(struct hwe_wayland *wl) {
     const char *hwdec_override = getenv("HWE_HWDEC");
     set_opt(m->handle, "hwdec",
             hwdec_override && *hwdec_override ? hwdec_override : default_hwdec(vendor, renderer));
-    /* A video wallpaper plays its audio track through the default output.
-     * Cover art stays off, and a session with no audio server keeps a null
-     * output instead of failing the track. */
+    /* HWE backgrounds are wallpapers, so every instance plays muted, always
+     * (Devi 2026-12-07: "It's supposed to be a WP not a video playing").
+     * There is no config to unmute and no primary-output exception. Cover
+     * art stays off, and a session with no audio server keeps a null output
+     * instead of failing the track. */
     set_opt(m->handle, "audio-display", "no");
     set_opt(m->handle, "audio-fallback-to-null", "yes");
     set_opt(m->handle, "sub", "no");
@@ -384,6 +386,8 @@ struct hwe_mpv *hwe_mpv_new(struct hwe_wayland *wl) {
     }
     mpv_render_context_set_update_callback(m->ctx, on_render_update, m);
     mpv_set_wakeup_callback(m->handle, on_mpv_wakeup, m);
+    /* Muted from birth: every HWE background video plays muted, always. */
+    hwe_mpv_set_muted(m, true);
     mpv_observe_property(m->handle, 1, "eof-reached", MPV_FORMAT_FLAG);
     mpv_observe_property(m->handle, 2, "dwidth", MPV_FORMAT_INT64);
     mpv_observe_property(m->handle, 3, "dheight", MPV_FORMAT_INT64);

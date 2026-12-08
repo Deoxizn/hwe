@@ -487,6 +487,11 @@ static void frame_size(struct hwe_feed *f, int *w, int *h) {
     }
 }
 
+/* The lock feed publishes frames from ONE mpv (the primary output's video,
+ * chosen by the caller via hwe_app_feed_mpv). Per-monitor video's first pass
+ * keeps that: all lock outputs show the primary video, matching OWE's
+ * "all outputs show the same decode" lock behaviour. A full per-output feed
+ * would publish one frame per lock output instead. */
 int hwe_feed_publish(struct hwe_feed *f, struct hwe_mpv *m) {
     struct feed_slot *s;
     struct feed_msg frame;

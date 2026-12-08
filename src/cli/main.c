@@ -190,7 +190,10 @@ static void usage(const char *argv0) {
             "  --version               Show the version\n"
             "\n"
             "Background:\n"
-            "  set <path>              Update the Hexciri background symlink\n"
+            "  set [output] <path>     Update the Hexciri background symlink;\n"
+            "                          with an output name, play <path> as a video\n"
+            "                          on that output only (Wallcraft drives this)\n"
+            "  stop <output>           Stop one output's video (still dealt there)\n"
             "  current                 Show current background name\n"
             "  refresh                 Re-read the background symlink now\n"
             "\n"
@@ -274,18 +277,47 @@ int main(int argc, char **argv) {
     }
     if (strcmp(cmd, "set") == 0) {
         char abs[PATH_MAX];
+        const char *output = NULL;
+        const char *path_arg;
         if (argc < 3) {
-            fprintf(stderr, "hwe set <path>\n");
+            fprintf(stderr, "hwe set [output] <path>\n");
             return 1;
         }
-        if (!realpath(argv[2], abs)) {
-            fprintf(stderr, "hwe: file not found: %s\n", argv[2]);
+        /* Two args: the first is an output name, the second the media path.
+         * One arg keeps the old behaviour (all outputs, via the symlink). */
+        if (argc >= 4) {
+            output = argv[2];
+            path_arg = argv[3];
+        } else {
+            path_arg = argv[2];
+        }
+        if (!realpath(path_arg, abs)) {
+            fprintf(stderr, "hwe: file not found: %s\n", path_arg);
             return 1;
         }
         char *quoted = hwe_json_quote(abs);
         if (!quoted) return 1;
-        int n = snprintf(line, sizeof(line), "{\"cmd\":\"set\",\"path\":%s}", quoted);
+        char *qout = output ? hwe_json_quote(output) : NULL;
+        int n;
+        if (qout) {
+            n = snprintf(line, sizeof(line), "{\"cmd\":\"set\",\"path\":%s,\"output\":%s}", quoted, qout);
+        } else {
+            n = snprintf(line, sizeof(line), "{\"cmd\":\"set\",\"path\":%s}", quoted);
+        }
         free(quoted);
+        free(qout);
+        if (n >= (int)sizeof(line)) return 1;
+        return daemon_call(line, 1);
+    }
+    if (strcmp(cmd, "stop") == 0) {
+        if (argc != 3) {
+            fprintf(stderr, "hwe stop <output>\n");
+            return 1;
+        }
+        char *qout = hwe_json_quote(argv[2]);
+        if (!qout) return 1;
+        int n = snprintf(line, sizeof(line), "{\"cmd\":\"stop-output\",\"output\":%s}", qout);
+        free(qout);
         if (n >= (int)sizeof(line)) return 1;
         return daemon_call(line, 1);
     }

@@ -31,6 +31,14 @@ enum hwed_intro_phase {
     HWE_INTRO_FINISHING = 3,
 };
 
+#define HWE_MAX_OUTPUT_MEDIA 16
+
+typedef struct hwed_output_media {
+    char name[128];
+    char path[4096];
+    char kind[16];
+} hwed_output_media_t;
+
 typedef struct hwed_app {
     hwe_config_t config;
     struct hwed_watch *watch;
@@ -82,6 +90,13 @@ typedef struct hwed_app {
     char loaded_path[4096];
     char loaded_kind[16];
 
+    /* Per-output media driven over IPC (Wallcraft): one entry per output
+     * name, held in memory only, never persisted. The single background
+     * symlink stays the all-outputs source; a global load supersedes these
+     * entries, and a renderer restart drops them (the driver re-drives). */
+    hwed_output_media_t output_media[HWE_MAX_OUTPUT_MEDIA];
+    int output_media_count;
+
     /* The media that proved it plays, and the previous media captured when a
      * new load starts. A video that never presents a frame falls back to it. */
     char last_good_path[4096];
@@ -127,6 +142,9 @@ typedef struct hwed_app {
 } hwed_app_t;
 
 hwed_app_t *hwed_app_get(void);
+
+int hwed_app_set_output_media(const char *output, const char *path, const char *kind);
+int hwed_app_clear_output_media(const char *output);
 
 void hwed_app_on_background_changed(const char *resolved_path);
 void hwed_app_on_policy_changed(void);
