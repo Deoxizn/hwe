@@ -217,11 +217,11 @@ static void handle_status(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c) 
                 continue;
             }
             if (asprintf(&next, "%s%s{\"name\":%s,\"path\":%s,\"kind\":\"%s\",\"ready\":%s,"
-                         "\"paused\":%s,\"has_video\":%s,\"time_pos\":%.3f}",
+                         "\"paused\":%s,\"has_video\":%s,\"time_pos\":%.3f,\"swaps\":%" PRIu64 "}",
                          per_output, strcmp(per_output, "[") == 0 ? "" : ",",
                          qname, qpath, ekind, eready ? "true" : "false",
                          epaused ? "true" : "false", evideo ? "true" : "false",
-                         etime) < 0) {
+                         etime, out->swaps) < 0) {
                 free(qname);
                 free(qpath);
                 break;
