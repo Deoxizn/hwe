@@ -72,6 +72,11 @@ int hwed_supervisor_ensure_running(struct hwed_supervisor *s) {
     return 0;
 }
 void hwed_supervisor_stop(struct hwed_supervisor *s) { s->stops++; }
+int hwed_supervisor_stop_output(struct hwed_supervisor *s, const char *output) {
+    (void)output;
+    s->stops++;
+    return 0;
+}
 int hwed_supervisor_poll_start(struct hwed_supervisor *s) {
     bool ready = s->late_ready;
     s->late_ready = false;
@@ -1106,6 +1111,152 @@ int main(void) {
         CHECK(daemon_poll_timeout_ms(now, 0, false, false) == 5);
         g_app.intro_active = 0;
         g_app.intro_phase = HWE_INTRO_IDLE;
+    }
+
+    /* Fix 1: a scoped (per-output) takeover never suspends the shell
+     * globally, so the still-only outputs keep the shell's still. */
+    {
+        int calls;
+        renderer.down = false;
+        renderer.fail_load = false;
+        renderer.fail_start = false;
+        shell_plugin_fail = false;
+        shell_plugin_calls = 0;
+        strcpy(g_app.source_path, "/still.png");
+        strcpy(g_app.source_kind, "still");
+        g_app.loaded_path[0] = '\0';
+        g_app.loaded_kind[0] = '\0';
+        g_app.output_media_count = 0;
+        g_app.handoff_pending = false;
+        g_app.intro_active = 0;
+        g_app.engine = HWE_ENGINE_SHELL;
+        g_app.shell_enabled = 1;
+        g_app.shell_retry_at_ms = 0;
+        g_app.renderer_retry_at_ms = 0;
+        g_app.media_pending = false;
+        g_app.shell_stop_at_ms = 0;
+        g_app.shell_resync = false;
+        calls = shell_plugin_calls;
+        CHECK(hwed_app_set_output_media("HDMI-A-1", "/video.mp4", "video") == 0);
+        CHECK(g_app.output_media_count == 1);
+        CHECK(g_app.engine == HWE_ENGINE_RENDERER);
+        CHECK(shell_plugin_calls == calls && g_app.shell_enabled == 1);
+        CHECK(g_app.output_media[0].pending && !g_app.output_media[0].ready);
+
+        /* The sticky-IPC guard still holds: a global video symlink change
+         * while the entry exists records the source but never loads it,
+         * and never suspends the shell either. */
+        strcpy(g_app.source_path, "/global.mp4");
+        strcpy(g_app.source_kind, "video");
+        {
+            int loads = renderer.loads;
+            hwed_app_apply_policy();
+            CHECK(renderer.loads == loads && g_app.output_media_count == 1);
+            CHECK(shell_plugin_calls == calls && g_app.engine == HWE_ENGINE_RENDERER);
+            CHECK(!*g_app.loaded_path);
+        }
+
+        /* Clearing the last entry hands back to the still's shell without
+         * a shell call: it was never suspended. */
+        strcpy(g_app.source_path, "/still.png");
+        strcpy(g_app.source_kind, "still");
+        CHECK(hwed_app_clear_output_media("HDMI-A-1") == 0);
+        CHECK(g_app.output_media_count == 0);
+        CHECK(g_app.engine == HWE_ENGINE_SHELL);
+        CHECK(shell_plugin_calls == calls);
+    }
+
+    /* Fix 2: a scoped set during a global handoff rides the already
+     * starting renderer instead of being rejected, and still never
+     * suspends the shell. */
+    {
+        int calls;
+        renderer.down = false;
+        renderer.fail_load = false;
+        shell_plugin_calls = 0;
+        strcpy(g_app.source_path, "/global.mp4");
+        strcpy(g_app.source_kind, "video");
+        strcpy(g_app.loaded_path, "/global.mp4");
+        strcpy(g_app.loaded_kind, "video");
+        g_app.output_media_count = 0;
+        g_app.handoff_pending = true;
+        g_app.intro_active = 0;
+        g_app.engine = HWE_ENGINE_SHELL;
+        g_app.shell_enabled = 1;
+        g_app.shell_retry_at_ms = 0;
+        g_app.renderer_retry_at_ms = 0;
+        g_app.media_pending = true;
+        g_app.media_ready = false;
+        calls = shell_plugin_calls;
+        CHECK(hwed_app_set_output_media("DP-1", "/scoped.mp4", "video") == 0);
+        CHECK(g_app.output_media_count == 1);
+        CHECK(g_app.handoff_pending && shell_plugin_calls == calls);
+        CHECK(g_app.output_media[0].pending);
+        /* The global handoff still owns the shell release. */
+        g_app.handoff_pending = false;
+        g_app.media_pending = false;
+        CHECK(hwed_app_clear_output_media("DP-1") == 0);
+        CHECK(g_app.output_media_count == 0);
+    }
+
+    /* Fix 3: a scoped load reports ready once the renderer shows it, and
+     * fails at its deadline when it never does. */
+    {
+        renderer.down = false;
+        renderer.fail_load = false;
+        shell_plugin_calls = 0;
+        strcpy(g_app.source_path, "/still.png");
+        strcpy(g_app.source_kind, "still");
+        g_app.loaded_path[0] = '\0';
+        g_app.loaded_kind[0] = '\0';
+        g_app.output_media_count = 0;
+        g_app.handoff_pending = false;
+        g_app.intro_active = 0;
+        g_app.engine = HWE_ENGINE_SHELL;
+        g_app.shell_enabled = 1;
+        g_app.shell_retry_at_ms = 0;
+        g_app.renderer_retry_at_ms = 0;
+        g_app.media_pending = false;
+        g_app.shell_stop_at_ms = 0;
+        g_app.shell_resync = false;
+        CHECK(hwed_app_set_output_media("HDMI-A-1", "/video.mp4", "video") == 0);
+        CHECK(g_app.output_media[0].pending);
+        /* The renderer has not drawn it yet: still pending. */
+        snprintf(supervisor_reply, sizeof(supervisor_reply),
+                 "{\"status\":\"ok\",\"ready\":false,"
+                 "\"per_output\":[{\"name\":\"HDMI-A-1\",\"path\":\"/video.mp4\","
+                 "\"kind\":\"video\",\"ready\":false,\"time_pos\":-1,\"swaps\":0}]}");
+        check_output_media_ready();
+        CHECK(g_app.output_media_count == 1 && g_app.output_media[0].pending);
+        /* First frame drawn: ready, with the reported position. */
+        snprintf(supervisor_reply, sizeof(supervisor_reply),
+                 "{\"status\":\"ok\",\"ready\":true,"
+                 "\"per_output\":[{\"name\":\"HDMI-A-1\",\"path\":\"/video.mp4\","
+                 "\"kind\":\"video\",\"ready\":true,\"time_pos\":1.500,\"swaps\":12}]}");
+        check_output_media_ready();
+        CHECK(!g_app.output_media[0].pending && g_app.output_media[0].ready);
+        CHECK(g_app.output_media[0].time_pos == 1.5 && g_app.output_media[0].swaps == 12);
+        /* A second output that never becomes ready fails at its deadline:
+         * the entry clears and the still's shell takes over again. */
+        CHECK(hwed_app_set_output_media("DP-1", "/other.mp4", "video") == 0);
+        CHECK(g_app.output_media_count == 2);
+        g_app.output_media[1].deadline_ms = 0;
+        {
+            int stops = renderer.stops;
+            check_output_media_ready();
+            CHECK(g_app.output_media_count == 1 && renderer.stops == stops + 1);
+            CHECK(strcmp(g_app.output_media[0].name, "HDMI-A-1") == 0);
+        }
+        /* Failing the last entry hands the still back to the shell. */
+        snprintf(supervisor_reply, sizeof(supervisor_reply),
+                 "{\"status\":\"ok\",\"ready\":false,"
+                 "\"per_output\":[{\"name\":\"HDMI-A-1\",\"path\":\"/video.mp4\","
+                 "\"kind\":\"video\",\"ready\":false,\"time_pos\":-1,\"swaps\":0}]}");
+        g_app.output_media[0].pending = true;
+        g_app.output_media[0].deadline_ms = 0;
+        check_output_media_ready();
+        CHECK(g_app.output_media_count == 0 && g_app.engine == HWE_ENGINE_SHELL);
+        snprintf(supervisor_reply, sizeof(supervisor_reply), "{\"status\":\"ok\"}");
     }
 
     hwed_policy_free(g_app.policy);
