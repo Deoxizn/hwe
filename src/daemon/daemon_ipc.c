@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -64,20 +65,60 @@ static void handle_status(struct hwe_ipc_client *c) {
     char *failed = hwe_json_quote(*app->fail_path ? app->fail_path : app->poster_fail_path);
     /* Per-output media driven over IPC, as a JSON array. */
     char *output_media = NULL;
+    /* Live per-output readiness from the renderer, so "loaded but not
+     * drawing" is visible instead of silent: a pending entry reports
+     * ready=false with the last time_pos/swaps the renderer saw. Falls
+     * back to the daemon's table when the renderer cannot be asked. */
+    char render_reply[8192] = "";
+    yyjson_doc *render_doc = NULL;
+    yyjson_val *render_per_output = NULL;
     if (!source || !loaded || !failed) goto done;
+    if (app->supervisor && hwed_render_is_alive(app->supervisor) &&
+        hwed_supervisor_send(app->supervisor, "{\"cmd\":\"status\"}", render_reply,
+                             sizeof(render_reply)) == 0) {
+        render_doc = yyjson_read(render_reply, strlen(render_reply), 0);
+        if (render_doc) {
+            render_per_output = yyjson_obj_get(yyjson_doc_get_root(render_doc), "per_output");
+        }
+    }
     if (asprintf(&output_media, "[") < 0) goto done;
     for (int i = 0; i < app->output_media_count; i++) {
         char *qname = hwe_json_quote(app->output_media[i].name);
         char *qpath = hwe_json_quote(app->output_media[i].path);
         char *next = NULL;
+        bool ready = app->output_media[i].ready;
+        double time_pos = app->output_media[i].time_pos;
+        uint64_t swaps = app->output_media[i].swaps;
         if (!qname || !qpath) {
             free(qname);
             free(qpath);
             continue;
         }
-        if (asprintf(&next, "%s%s{\"output\":%s,\"path\":%s,\"kind\":\"%s\"}",
+        if (yyjson_is_arr(render_per_output)) {
+            size_t idx;
+            size_t max;
+            yyjson_val *item;
+            yyjson_arr_foreach(render_per_output, idx, max, item) {
+                if (yyjson_equals_str(yyjson_obj_get(item, "name"), app->output_media[i].name)) {
+                    yyjson_val *time_val = yyjson_obj_get(item, "time_pos");
+                    yyjson_val *swaps_val = yyjson_obj_get(item, "swaps");
+                    ready = yyjson_get_bool(yyjson_obj_get(item, "ready"));
+                    if (yyjson_is_num(time_val)) {
+                        time_pos = yyjson_get_num(time_val);
+                    }
+                    if (yyjson_is_num(swaps_val)) {
+                        swaps = (uint64_t)yyjson_get_num(swaps_val);
+                    }
+                    break;
+                }
+            }
+        }
+        if (asprintf(&next, "%s%s{\"output\":%s,\"path\":%s,\"kind\":\"%s\","
+                     "\"pending\":%s,\"ready\":%s,\"time_pos\":%.3f,\"swaps\":%" PRIu64 "}",
                      output_media, strcmp(output_media, "[") == 0 ? "" : ",",
-                     qname, qpath, app->output_media[i].kind) < 0) {
+                     qname, qpath, app->output_media[i].kind,
+                     app->output_media[i].pending ? "true" : "false",
+                     ready ? "true" : "false", time_pos, swaps) < 0) {
             free(qname);
             free(qpath);
             break;
@@ -126,6 +167,9 @@ static void handle_status(struct hwe_ipc_client *c) {
               hwed_app_intro_result(), hwe_drm_dpms_enabled() ? "true" : "false") >= 0)
         hwe_ipc_client_send(c, line);
 done:
+    if (render_doc) {
+        yyjson_doc_free(render_doc);
+    }
     free(line);
     free(source);
     free(loaded);
