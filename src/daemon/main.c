@@ -62,6 +62,7 @@ static bool battery_poster_active(void) {
 
 static void set_source(const char *path, hwe_media_kind_t kind);
 static int switch_to_renderer(bool still);
+static int switch_to_renderer_scoped(void);
 #define SHELL_START_RETRY_MS 1000
 #define SHELL_RESYNC_RETRY_MS 5000
 /* How long an intro held on its first frame waits to be asked to play. */
@@ -109,6 +110,18 @@ static void clear_output_media_all(void) {
     g_app.output_media_count = 0;
 }
 
+/* True while any per-output video still waits on its first frame. The main
+ * loop polls on a short timeout then, so a scoped load's deadline is
+ * enforced even when nothing else wakes the daemon. */
+static bool output_media_pending(void) {
+    for (int i = 0; i < g_app.output_media_count; i++) {
+        if (g_app.output_media[i].pending) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static int load_if_needed(const char *path, const char *kind, const char *output) {
     hwed_app_t *app = &g_app;
     if (!path || !*path || !kind || !*kind) {
@@ -137,6 +150,14 @@ static int load_if_needed(const char *path, const char *kind, const char *output
         }
         copy_path(slot->path, sizeof(slot->path), path);
         copy_path(slot->kind, sizeof(slot->kind), kind);
+        /* A scoped load waits on its own first frame; check_output_media_ready
+         * clears this once the renderer reports the output ready, or fails
+         * the load at the deadline. */
+        slot->pending = true;
+        slot->ready = false;
+        slot->time_pos = -1;
+        slot->swaps = 0;
+        slot->deadline_ms = monotonic_ms() + MEDIA_READY_TIMEOUT_MS;
         return 0;
     }
     if (strcmp(app->loaded_path, path) == 0 && strcmp(app->loaded_kind, kind) == 0) {
@@ -191,12 +212,13 @@ int hwed_app_set_output_media(const char *output, const char *path, const char *
         return -1;
     }
     if (app->handoff_pending) {
-        /* A global video is mid-handoff behind the shell's still; a scoped
-         * load now would race it. Retry once the handoff lands. */
-        return -1;
-    }
-    if (app->engine != HWE_ENGINE_RENDERER) {
-        if (switch_to_renderer(false) != 0) {
+        /* A global video is mid-handoff behind the shell's still, and the
+         * renderer is already up for it. A scoped load just adds that
+         * output's own mpv instance to it: it neither races the handoff
+         * nor needs the shell released, so it rides along and the global
+         * handoff still owns the shell release. */
+    } else if (app->engine != HWE_ENGINE_RENDERER) {
+        if (switch_to_renderer_scoped() != 0) {
             return -1;
         }
     }
@@ -349,7 +371,7 @@ static int daemon_poll_timeout_ms(int64_t now, int64_t tick_ms, bool have_job,
         }
         return 5;
     }
-    if (have_job || g_app.media_pending || g_app.intro_active) {
+    if (have_job || g_app.media_pending || g_app.intro_active || output_media_pending()) {
         return 200;
     }
     if (need_periodic_tick()) {
@@ -472,6 +494,25 @@ static int activate_renderer(void) {
     app->engine = HWE_ENGINE_RENDERER;
     app->shell_stop_at_ms = 0;
     app->shell_enabled = 0;
+    app->shell_resync = false;
+    return 0;
+}
+
+/* A scoped (per-output) takeover: the renderer draws video on one output
+ * only, and the shell keeps drawing the still on every other output. It
+ * must NOT suspend the shell globally — that would blank the still-only
+ * outputs while the renderer has no fallback still for them. Wallcraft
+ * suspends the shell's background per output where the video plays, so
+ * this path leaves shell_enabled alone: the shell was never disabled, and
+ * switch_to_shell later finds it already enabled. Only a global (symlink)
+ * video suspends the whole shell, via switch_to_renderer. */
+static int switch_to_renderer_scoped(void) {
+    hwed_app_t *app = &g_app;
+    if (ensure_renderer() != 0) {
+        return -1;
+    }
+    app->engine = HWE_ENGINE_RENDERER;
+    app->shell_stop_at_ms = 0;
     app->shell_resync = false;
     return 0;
 }
@@ -1329,6 +1370,86 @@ static void check_media_ready(void) {
     }
 }
 
+/* Poll the renderer's per-output status for scoped loads still waiting on
+ * their first frame. A load the renderer reports ready stops waiting; one
+ * that never becomes ready fails at its deadline: the entry clears and the
+ * output's video stops, so the shell's still shows there again instead of
+ * nothing. The entry disappearing from status is the driver's signal to
+ * unsuspend that output (Wallcraft owns per-output suspension). */
+static void check_output_media_ready(void) {
+    hwed_app_t *app = &g_app;
+    char reply[HWE_IPC_MAX_LINE];
+    yyjson_doc *doc;
+    yyjson_val *root;
+    yyjson_val *per_output;
+    int64_t now;
+    if (app->output_media_count == 0 || !output_media_pending() ||
+        !hwed_render_is_alive(app->supervisor)) {
+        return;
+    }
+    now = monotonic_ms();
+    if (hwed_supervisor_send(app->supervisor, "{\"cmd\":\"status\"}", reply, sizeof(reply)) != 0) {
+        return;
+    }
+    doc = yyjson_read(reply, strlen(reply), 0);
+    if (!doc) {
+        return;
+    }
+    root = yyjson_doc_get_root(doc);
+    per_output = yyjson_obj_get(root, "per_output");
+    for (int i = 0; i < app->output_media_count; i++) {
+        hwed_output_media_t *slot = &app->output_media[i];
+        yyjson_val *entry = NULL;
+        if (!slot->pending) {
+            continue;
+        }
+        if (yyjson_is_arr(per_output)) {
+            size_t idx;
+            size_t max;
+            yyjson_val *item;
+            yyjson_arr_foreach(per_output, idx, max, item) {
+                if (yyjson_equals_str(yyjson_obj_get(item, "name"), slot->name)) {
+                    entry = item;
+                    break;
+                }
+            }
+        }
+        if (entry) {
+            yyjson_val *time_val = yyjson_obj_get(entry, "time_pos");
+            yyjson_val *swaps_val = yyjson_obj_get(entry, "swaps");
+            if (yyjson_is_num(time_val)) {
+                slot->time_pos = yyjson_get_num(time_val);
+            }
+            if (yyjson_is_num(swaps_val)) {
+                slot->swaps = (uint64_t)yyjson_get_num(swaps_val);
+            }
+            if (yyjson_get_bool(yyjson_obj_get(entry, "ready")) &&
+                yyjson_equals_str(yyjson_obj_get(entry, "kind"), "video") &&
+                yyjson_equals_str(yyjson_obj_get(entry, "path"), slot->path)) {
+                slot->pending = false;
+                slot->ready = true;
+                HWE_INFO("per-output media ready: %s -> %s", slot->name, slot->path);
+                continue;
+            }
+        }
+        if (now >= slot->deadline_ms) {
+            HWE_WARN("per-output media did not start: %s -> %s", slot->name, slot->path);
+            hwed_supervisor_stop_output(app->supervisor, slot->name);
+            memmove(&app->output_media[i], &app->output_media[i + 1],
+                    (size_t)(app->output_media_count - i - 1) * sizeof(*slot));
+            app->output_media_count--;
+            i--;
+            if (app->output_media_count == 0) {
+                /* The last per-output video is gone: the single source
+                 * decides the engine again (a still hands back to the
+                 * shell). */
+                hwed_app_apply_policy();
+            }
+        }
+    }
+    yyjson_doc_free(doc);
+}
+
 static char g_last_skip[1024];
 /* The current renderer has the list in g_last_skip. */
 static bool g_skip_synced;
@@ -1467,11 +1588,11 @@ void hwed_app_apply_policy(void) {
      * source decides again). A global load here would wipe every per-output
      * entry (load_if_needed clears them), so a video/GIF symlink change
      * while any entry exists records the new source but never loads it.
-     * The shell stays suspended, and other outputs show the renderer's
-     * still (the single symlink still). Phase 3a limit: HWE owns all
-     * outputs while any video is active. */
+     * The takeover is scoped: the shell keeps its still on the outputs
+     * with no video, and only suspends globally once a global video
+     * actually loads (when the last entry clears). */
     if (app->output_media_count > 0) {
-        if (app->engine != HWE_ENGINE_RENDERER && switch_to_renderer(true) != 0) {
+        if (app->engine != HWE_ENGINE_RENDERER && switch_to_renderer_scoped() != 0) {
             return;
         }
         apply_playback_state();
@@ -2030,6 +2151,7 @@ int main(int argc, char **argv) {
         hwed_power_poll(g_app.power);
         poll_late_renderer();
         check_media_ready();
+        check_output_media_ready();
         release_held_transition();
         hwed_app_poll_intro();
         sync_output_skips();
