@@ -37,6 +37,16 @@ typedef struct hwed_output_media {
     char name[128];
     char path[4096];
     char kind[16];
+    /* Readiness of this output's own video: pending from the load until the
+     * renderer reports the output ready, with a deadline after which the
+     * load fails instead of drawing nothing forever. ready/time_pos/swaps
+     * are the last values the renderer reported for this output, so
+     * "loaded but not drawing" is visible in status output. */
+    bool pending;
+    bool ready;
+    double time_pos;
+    uint64_t swaps;
+    int64_t deadline_ms;
 } hwed_output_media_t;
 
 typedef struct hwed_app {
