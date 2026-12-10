@@ -779,9 +779,17 @@ int main(void) {
     command("{\"cmd\":\"stop\",\"output\":\"HWE-TEST-1\"}");
     verify(outputs[1].video_off && !*outputs[1].path && !*outputs[1].kind,
            "a scoped stop clears that output's video");
-    run_ms(150);
-    verify(samples[1][0] < 10 && samples[1][2] < 10,
-           "a stopped output no longer shows the global video either");
+    {
+        uint64_t stopped_swaps = outputs[1].swaps;
+        run_ms(150);
+        /* The shell owns the output now, so the renderer must hand the surface
+         * back (detach its buffer) instead of clearing opaque black over the
+         * shell's still. No further frame may be presented for it. */
+        verify(outputs[1].released && outputs[1].swaps == stopped_swaps,
+               "a scoped stop releases the surface so the shell still shows");
+        verify(!(samples[1][2] > 240 && samples[1][0] < 10),
+               "a stopped output no longer shows the global video either");
+    }
     snprintf(line, sizeof(line), "{\"cmd\":\"load\",\"path\":\"%s/red.mp4\",\"kind\":\"video\",\"output\":\"HWE-TEST-1\"}", root);
     command(line);
     await_output_video(&outputs[1]);

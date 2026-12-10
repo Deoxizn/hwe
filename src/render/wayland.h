@@ -26,6 +26,9 @@ typedef struct hwe_output {
     int configured;
     int frame_pending;
     int frame_ready;
+    /* A scoped-stopped output released its surface (buffer detached) so the
+     * shell's per-output still shows; the next drawn frame re-attaches. */
+    int released;
     int skip_render;
     int drm_off;
     /* The last draw was a frame of a running fade, so the next frame

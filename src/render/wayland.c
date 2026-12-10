@@ -716,6 +716,27 @@ static void output_set_opaque(hwe_output_t *out, bool opaque) {
     out->opaque_h = out->height;
 }
 
+/* A scoped-stopped output belongs to the shell: detach our buffer so the
+ * shell's per-output still is visible instead of being covered by the opaque
+ * black clear below. Idempotent; the next drawn frame re-attaches a buffer. */
+static void output_release(hwe_output_t *out) {
+    if (!out || !out->surface || out->released) {
+        return;
+    }
+    if (out->frame_callback) {
+        wl_callback_destroy(out->frame_callback);
+        out->frame_callback = NULL;
+    }
+    /* A NULL buffer makes the layer surface present nothing, so the shell's
+     * background layer underneath shows through. */
+    output_set_opaque(out, false);
+    wl_surface_attach(out->surface, NULL, 0, 0);
+    wl_surface_commit(out->surface);
+    out->frame_ready = 1;
+    out->released = 1;
+    HWE_INFO("released surface for %s (scoped stop, shell draws)", out->name);
+}
+
 void hwe_wayland_render_pending(struct hwe_wayland *wl) {
     hwe_app_t *app;
     hwe_output_t *out;
@@ -770,6 +791,14 @@ void hwe_wayland_render_pending(struct hwe_wayland *wl) {
             }
             want_video = eff && !eff_paused;
             if (!out->configured || !out->frame_pending || !out->egl_surface) {
+                continue;
+            }
+            /* A scoped stop handed this output back to the shell. Detach our
+             * buffer once so the shell's per-output still shows instead of
+             * being covered by the opaque black clear below. */
+            if (out->video_off) {
+                out->frame_pending = 0;
+                output_release(out);
                 continue;
             }
             if (out->skip_render || !out->frame_ready || output_drm_off(out)) {
@@ -839,6 +868,7 @@ void hwe_wayland_render_pending(struct hwe_wayland *wl) {
                 out->frame_ready = 0;
             }
             output_set_opaque(out, opaque);
+            out->released = 0;
             if (hwe_egl_swap_output(app->egl, out) != 0) {
                 out->swap_failures++;
                 /* A failed swap cannot deliver the callback that gates the next frame. */
