@@ -278,16 +278,19 @@ int main(int argc, char **argv) {
     if (strcmp(cmd, "set") == 0) {
         char abs[PATH_MAX];
         const char *output = NULL;
+        const char *fit = NULL;
         const char *path_arg;
         if (argc < 3) {
-            fprintf(stderr, "hwe set [output] <path>\n");
+            fprintf(stderr, "hwe set [output] <path> [fit]\n");
             return 1;
         }
         /* Two args: the first is an output name, the second the media path.
-         * One arg keeps the old behaviour (all outputs, via the symlink). */
+         * One arg keeps the old behaviour (all outputs, via the symlink). An
+         * optional fourth names the fit on that output. */
         if (argc >= 4) {
             output = argv[2];
             path_arg = argv[3];
+            if (argc >= 5) fit = argv[4];
         } else {
             path_arg = argv[2];
         }
@@ -298,14 +301,17 @@ int main(int argc, char **argv) {
         char *quoted = hwe_json_quote(abs);
         if (!quoted) return 1;
         char *qout = output ? hwe_json_quote(output) : NULL;
+        char *qfit = fit ? hwe_json_quote(fit) : NULL;
         int n;
         if (qout) {
-            n = snprintf(line, sizeof(line), "{\"cmd\":\"set\",\"path\":%s,\"output\":%s}", quoted, qout);
+            n = snprintf(line, sizeof(line), "{\"cmd\":\"set\",\"path\":%s,\"output\":%s%s%s}", quoted, qout,
+                         qfit ? ",\"fit\":" : "", qfit ? qfit : "");
         } else {
             n = snprintf(line, sizeof(line), "{\"cmd\":\"set\",\"path\":%s}", quoted);
         }
         free(quoted);
         free(qout);
+        free(qfit);
         if (n >= (int)sizeof(line)) return 1;
         return daemon_call(line, 1);
     }
