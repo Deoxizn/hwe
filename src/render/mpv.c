@@ -602,30 +602,17 @@ void hwe_mpv_set_muted(struct hwe_mpv *m, bool muted) {
     mpv_set_property(m->handle, "mute", MPV_FORMAT_FLAG, &v);
 }
 
-/* Video is drawn by mpv itself, so its fit is expressed with mpv's own
- * options: stretch drops the aspect, zoom fills and crops, the others keep
- * the whole picture for now. Stills use HWE's own UV math. */
-void hwe_mpv_set_fit(struct hwe_mpv *m, int fit) {
+/* Video is drawn by mpv itself, so its fit becomes mpv settings: keepaspect,
+ * logarithmic video-zoom, and panscan for the cropped modes. */
+void hwe_mpv_set_fit(struct hwe_mpv *m, int fit, int tex_w, int tex_h, int out_w, int out_h) {
+    int keep = 1;
+    double zoom = 0.0;
+    double pan = 0.0;
     if (!m || !m->handle) return;
-    switch (fit) {
-    case HWE_FIT_STRETCH:
-        mpv_set_property_string(m->handle, "keepaspect", "no");
-        mpv_set_property_string(m->handle, "panscan", "0");
-        break;
-    case HWE_FIT_ZOOM:
-        mpv_set_property_string(m->handle, "keepaspect", "yes");
-        mpv_set_property_string(m->handle, "panscan", "1.0");
-        break;
-    case HWE_FIT_CONTAIN:
-    case HWE_FIT_FILL_H:
-    case HWE_FIT_FILL_V:
-    case HWE_FIT_ACTUAL:
-        mpv_set_property_string(m->handle, "keepaspect", "yes");
-        mpv_set_property_string(m->handle, "panscan", "0");
-        break;
-    default:
-        break;
-    }
+    hwe_fit_video(fit, tex_w, tex_h, out_w, out_h, &keep, &zoom, &pan);
+    mpv_set_property_string(m->handle, "keepaspect", keep ? "yes" : "no");
+    mpv_set_property(m->handle, "video-zoom", MPV_FORMAT_DOUBLE, &zoom);
+    mpv_set_property(m->handle, "panscan", MPV_FORMAT_DOUBLE, &pan);
 }
 
 bool hwe_mpv_eof(struct hwe_mpv *m) {

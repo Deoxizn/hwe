@@ -96,7 +96,8 @@ test('render-feed', render_feed_test)
 
 fit_test = executable('hwe-fit-test',
   files('fit.c', '../src/render/fit.c'),
-  include_directories : include_directories('../src/render'))
+  include_directories : include_directories('../src/render'),
+  dependencies : m_dep)
 test('fit', fit_test)
 
 transition_test = executable('hwe-transition-test',

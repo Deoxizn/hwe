@@ -1,5 +1,6 @@
 #include "fit.h"
 
+#include <math.h>
 #include <string.h>
 
 static const char *const fit_names[] = {
@@ -94,4 +95,35 @@ void hwe_fit_pos(int fit, int tex_w, int tex_h, int out_w, int out_h,
     }
     if (pos_x) *pos_x = px;
     if (pos_y) *pos_y = py;
+}
+
+void hwe_fit_video(int fit, int tex_w, int tex_h, int out_w, int out_h,
+                   int *keep_aspect, double *video_zoom, double *panscan) {
+    int keep = 1;
+    double zoom = 0.0;
+    double pan = 0.0;
+    if (tex_w > 0 && tex_h > 0 && out_w > 0 && out_h > 0) {
+        double contain = fmin((double)out_w / tex_w, (double)out_h / tex_h);
+        double want = contain;
+        if (fit == HWE_FIT_STRETCH) {
+            keep = 0;
+        } else if (fit == HWE_FIT_ZOOM) {
+            want = fmax((double)out_w / tex_w, (double)out_h / tex_h);
+        } else if (fit == HWE_FIT_FILL_H) {
+            want = (double)out_w / tex_w;
+        } else if (fit == HWE_FIT_FILL_V) {
+            want = (double)out_h / tex_h;
+        } else if (fit == HWE_FIT_ACTUAL) {
+            want = 1.0;
+        }
+        if (keep && contain > 0 && want > contain) {
+            zoom = log2(want / contain);
+            pan = 1.0;
+        } else if (keep && contain > 0 && want < contain) {
+            zoom = log2(want / contain);
+        }
+    }
+    if (keep_aspect) *keep_aspect = keep;
+    if (video_zoom) *video_zoom = zoom;
+    if (panscan) *panscan = pan;
 }

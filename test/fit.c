@@ -54,6 +54,23 @@ int main(void) {
     hwe_fit_pos(HWE_FIT_ACTUAL, 100, 50, 400, 300, &px, &py);
     CHECK(near(px, 0.25f) && near(py, 50.0f / 300.0f));
 
+    /* Video mapping: fill horizontal crops on a wide output, bands on a tall
+     * one; stretch drops the aspect; actual from a bigger window shrinks. */
+    {
+        int keep = 0;
+        double zoom = 0, pan = 0;
+        hwe_fit_video(HWE_FIT_FILL_H, 100, 50, 400, 100, &keep, &zoom, &pan);
+        CHECK(keep == 1 && zoom > 0 && pan == 1);
+        hwe_fit_video(HWE_FIT_FILL_H, 100, 50, 100, 400, &keep, &zoom, &pan);
+        CHECK(keep == 1 && near(zoom, 0) && pan == 0);
+        hwe_fit_video(HWE_FIT_STRETCH, 100, 50, 400, 300, &keep, &zoom, &pan);
+        CHECK(keep == 0);
+        hwe_fit_video(HWE_FIT_ACTUAL, 100, 50, 400, 300, &keep, &zoom, &pan);
+        CHECK(keep == 1 && zoom < 0);
+        hwe_fit_video(HWE_FIT_ZOOM, 100, 50, 400, 300, &keep, &zoom, &pan);
+        CHECK(keep == 1 && pan == 1);
+    }
+
     /* Names and parsing. */
     CHECK(hwe_fit_parse("stretch") == HWE_FIT_STRETCH);
     CHECK(hwe_fit_parse("fitHeight") == HWE_FIT_FILL_V);
