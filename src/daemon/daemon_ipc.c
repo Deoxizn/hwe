@@ -229,6 +229,8 @@ static void handle_set(struct hwe_ipc_client *c, yyjson_val *root) {
     yyjson_val *vout = yyjson_obj_get(root, "output");
     const char *path = v && yyjson_is_str(v) ? yyjson_get_str(v) : "";
     const char *output = vout && yyjson_is_str(vout) ? yyjson_get_str(vout) : "";
+    yyjson_val *vfit = yyjson_obj_get(root, "fit");
+    const char *fit = vfit && yyjson_is_str(vfit) ? yyjson_get_str(vfit) : "";
     if (!hwe_json_path(v)) {
         send_err(c, "Invalid path");
         return;
@@ -254,7 +256,7 @@ static void handle_set(struct hwe_ipc_client *c, yyjson_val *root) {
             send_ok(c, NULL);
             return;
         }
-        if (hwed_app_set_output_media(output, path, "video") != 0) {
+        if (hwed_app_set_output_media(output, path, "video", fit) != 0) {
             send_err(c, "Cannot set output background");
             return;
         }

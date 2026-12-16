@@ -22,7 +22,7 @@ power_test = executable('hwe-power-test',
 test('power', power_test)
 
 egl_context_test = executable('hwe-egl-context-test',
-  files('egl_context.c', '../src/common/log.c'),
+  files('egl_context.c', '../src/render/fit.c', '../src/common/log.c'),
   include_directories : [common_inc, include_directories('../src/render')],
   dependencies : [egl_dep, epoxy_dep, wayland_egl],
   c_args : ['-ffunction-sections', '-fdata-sections'],
@@ -101,7 +101,7 @@ test('fit', fit_test)
 
 transition_test = executable('hwe-transition-test',
   files('transition.c', '../src/render/still.c',
-    '../src/render/render_ipc.c', '../src/render/feed.c') + common_sources + yyjson_sources +
+    '../src/render/render_ipc.c', '../src/render/feed.c', '../src/render/fit.c') + common_sources + yyjson_sources +
     [layer_shell_client_h, layer_shell_c, xdg_shell_c, viewporter_client_h, viewporter_c,
      fractional_scale_client_h, fractional_scale_c],
   include_directories : [common_inc, yyjson_inc, include_directories('..', '../src/render')],

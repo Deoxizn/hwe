@@ -217,6 +217,7 @@ static void frame_done(void *data, struct wl_callback *cb, uint32_t time) {
 
 static hwe_output_t *output_new(struct hwe_wayland *wl, struct wl_output *wl_output, uint32_t name) {
     hwe_output_t *out = calloc(1, sizeof(*out));
+    if (out) out->fit = -1;
     struct wl_region *region;
     if (!out) {
         wl_output_destroy(wl_output);

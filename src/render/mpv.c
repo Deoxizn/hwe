@@ -1,5 +1,7 @@
 #include "mpv.h"
 
+#include "fit.h"
+
 #include <fcntl.h>
 #include <limits.h>
 #include <math.h>
@@ -598,6 +600,32 @@ void hwe_mpv_set_muted(struct hwe_mpv *m, bool muted) {
     }
     v = muted ? 1 : 0;
     mpv_set_property(m->handle, "mute", MPV_FORMAT_FLAG, &v);
+}
+
+/* Video is drawn by mpv itself, so its fit is expressed with mpv's own
+ * options: stretch drops the aspect, zoom fills and crops, the others keep
+ * the whole picture for now. Stills use HWE's own UV math. */
+void hwe_mpv_set_fit(struct hwe_mpv *m, int fit) {
+    if (!m || !m->handle) return;
+    switch (fit) {
+    case HWE_FIT_STRETCH:
+        mpv_set_property_string(m->handle, "keepaspect", "no");
+        mpv_set_property_string(m->handle, "panscan", "0");
+        break;
+    case HWE_FIT_ZOOM:
+        mpv_set_property_string(m->handle, "keepaspect", "yes");
+        mpv_set_property_string(m->handle, "panscan", "1.0");
+        break;
+    case HWE_FIT_CONTAIN:
+    case HWE_FIT_FILL_H:
+    case HWE_FIT_FILL_V:
+    case HWE_FIT_ACTUAL:
+        mpv_set_property_string(m->handle, "keepaspect", "yes");
+        mpv_set_property_string(m->handle, "panscan", "0");
+        break;
+    default:
+        break;
+    }
 }
 
 bool hwe_mpv_eof(struct hwe_mpv *m) {

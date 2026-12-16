@@ -23,7 +23,7 @@ int hwed_supervisor_send(struct hwed_supervisor *s, const char *line, char *repl
 /* output is NULL for an all-outputs load, or an output name for a load scoped
  * to that output only. */
 int hwed_supervisor_load(struct hwed_supervisor *s, const char *path, const char *kind,
-                         const char *from, bool hold, const char *output);
+                         const char *from, bool hold, const char *output, const char *fit);
 int hwed_supervisor_pause(struct hwed_supervisor *s);
 int hwed_supervisor_resume(struct hwed_supervisor *s);
 int hwed_supervisor_feed_start(struct hwed_supervisor *s);

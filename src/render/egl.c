@@ -1,5 +1,7 @@
 #include "egl.h"
 
+#include "fit.h"
+
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +22,7 @@ struct hwe_gl_prog {
     GLint alpha_loc;
     GLint uv_offset_loc;
     GLint uv_scale_loc;
+    GLint pos_scale_loc;
     GLuint vbo;
     GLuint vao;
     int ready;
@@ -42,10 +45,11 @@ static const char *glsl_es_header = "#version 300 es\n"
 
 static const char *vs_src = "in vec2 pos;\n"
                             "in vec2 uv;\n"
+                            "uniform vec2 pos_scale;\n"
                             "out vec2 vuv;\n"
                             "void main() {\n"
                             "  vuv = uv;\n"
-                            "  gl_Position = vec4(pos, 0.0, 1.0);\n"
+                            "  gl_Position = vec4(pos * pos_scale, 0.0, 1.0);\n"
                             "}\n";
 
 static const char *fs_src = "in vec2 vuv;\n"
@@ -132,6 +136,7 @@ static int blit_init(struct hwe_gl_prog *b, bool gles) {
     b->alpha_loc = glGetUniformLocation(b->prog, "alpha");
     b->uv_offset_loc = glGetUniformLocation(b->prog, "uv_offset");
     b->uv_scale_loc = glGetUniformLocation(b->prog, "uv_scale");
+    b->pos_scale_loc = glGetUniformLocation(b->prog, "pos_scale");
     glGenVertexArrays(1, &b->vao);
     glBindVertexArray(b->vao);
     glGenBuffers(1, &b->vbo);
@@ -451,7 +456,12 @@ void hwe_egl_draw_texture(struct hwe_egl *egl, struct hwe_output *out, unsigned 
         return;
     }
     hwe_output_buffer_size(out, &out_w, &out_h);
-    if (tex_w > 0 && tex_h > 0 && out_w > 0 && out_h > 0) {
+    float pos_x = 1.0f;
+    float pos_y = 1.0f;
+    if (out->fit >= 0) {
+        hwe_fit_uv(out->fit, tex_w, tex_h, out_w, out_h, &scale_u, &scale_v, &off_u, &off_v);
+        hwe_fit_pos(out->fit, tex_w, tex_h, out_w, out_h, &pos_x, &pos_y);
+    } else if (tex_w > 0 && tex_h > 0 && out_w > 0 && out_h > 0) {
         src_aspect = (float)tex_w / (float)tex_h;
         dst_aspect = (float)out_w / (float)out_h;
         if (dst_aspect > src_aspect) {
@@ -480,6 +490,7 @@ void hwe_egl_draw_texture(struct hwe_egl *egl, struct hwe_output *out, unsigned 
     glUniform1f(b->alpha_loc, alpha);
     glUniform2f(b->uv_offset_loc, off_u, off_v);
     glUniform2f(b->uv_scale_loc, scale_u, scale_v);
+    glUniform2f(b->pos_scale_loc, pos_x, pos_y);
     glBindVertexArray(b->vao);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBindVertexArray(0);
@@ -506,7 +517,12 @@ void hwe_egl_draw_texture_overlay(struct hwe_egl *egl, struct hwe_output *out, u
         return;
     }
     hwe_output_buffer_size(out, &out_w, &out_h);
-    if (tex_w > 0 && tex_h > 0 && out_w > 0 && out_h > 0) {
+    float pos_x = 1.0f;
+    float pos_y = 1.0f;
+    if (out->fit >= 0) {
+        hwe_fit_uv(out->fit, tex_w, tex_h, out_w, out_h, &scale_u, &scale_v, &off_u, &off_v);
+        hwe_fit_pos(out->fit, tex_w, tex_h, out_w, out_h, &pos_x, &pos_y);
+    } else if (tex_w > 0 && tex_h > 0 && out_w > 0 && out_h > 0) {
         src_aspect = (float)tex_w / (float)tex_h;
         dst_aspect = (float)out_w / (float)out_h;
         if (dst_aspect > src_aspect) {
@@ -534,6 +550,7 @@ void hwe_egl_draw_texture_overlay(struct hwe_egl *egl, struct hwe_output *out, u
     glUniform1f(b->alpha_loc, alpha);
     glUniform2f(b->uv_offset_loc, off_u, off_v);
     glUniform2f(b->uv_scale_loc, scale_u, scale_v);
+    glUniform2f(b->pos_scale_loc, pos_x, pos_y);
     glBindVertexArray(b->vao);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBindVertexArray(0);

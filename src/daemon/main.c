@@ -122,7 +122,7 @@ static bool output_media_pending(void) {
     return false;
 }
 
-static int load_if_needed(const char *path, const char *kind, const char *output) {
+static int load_if_needed(const char *path, const char *kind, const char *output, const char *fit) {
     hwed_app_t *app = &g_app;
     if (!path || !*path || !kind || !*kind) {
         return -1;
@@ -133,14 +133,15 @@ static int load_if_needed(const char *path, const char *kind, const char *output
          * (loaded_path/kind, media_pending): the daemon's readiness, policy
          * and feed machinery still track the background symlink. */
         hwed_output_media_t *slot = find_output_media(output);
-        if (slot && strcmp(slot->path, path) == 0 && strcmp(slot->kind, kind) == 0) {
+        if (slot && strcmp(slot->path, path) == 0 && strcmp(slot->kind, kind) == 0 &&
+            strcmp(slot->fit, fit ? fit : "") == 0) {
             return 0;
         }
         if (!slot && app->output_media_count >= HWE_MAX_OUTPUT_MEDIA) {
             HWE_ERROR("too many per-output media entries");
             return -1;
         }
-        if (hwed_supervisor_load(app->supervisor, path, kind, NULL, false, output) != 0) {
+        if (hwed_supervisor_load(app->supervisor, path, kind, NULL, false, output, fit) != 0) {
             HWE_ERROR("renderer output load failed: %s -> %s", output, path);
             return -1;
         }
@@ -150,6 +151,7 @@ static int load_if_needed(const char *path, const char *kind, const char *output
         }
         copy_path(slot->path, sizeof(slot->path), path);
         copy_path(slot->kind, sizeof(slot->kind), kind);
+        snprintf(slot->fit, sizeof(slot->fit), "%s", fit ? fit : "");
         /* A scoped load waits on its own first frame; check_output_media_ready
          * clears this once the renderer reports the output ready, or fails
          * the load at the deadline. */
@@ -165,7 +167,7 @@ static int load_if_needed(const char *path, const char *kind, const char *output
     }
     if (hwed_supervisor_load(app->supervisor, path, kind,
                              strcmp(kind, "video") == 0 ? app->transition_from : NULL,
-                             app->handoff_pending, NULL) != 0) {
+                             app->handoff_pending, NULL, NULL) != 0) {
         HWE_ERROR("renderer load failed: %s", path);
         /* The renderer keeps its previous media after a rejected load, so
          * loaded_path stays as the last successful media to keep policy in
@@ -200,7 +202,7 @@ static int load_if_needed(const char *path, const char *kind, const char *output
  * when the shell still owns the background, the renderer takes over at once
  * (first pass: no behind-the-shell handoff for a scoped load, the video
  * shows directly). Returns 0 on success. */
-int hwed_app_set_output_media(const char *output, const char *path, const char *kind) {
+int hwed_app_set_output_media(const char *output, const char *path, const char *kind, const char *fit) {
     hwed_app_t *app = &g_app;
     if (!output || !*output || !path || !*path || !kind || !*kind) {
         return -1;
@@ -222,7 +224,7 @@ int hwed_app_set_output_media(const char *output, const char *path, const char *
             return -1;
         }
     }
-    return load_if_needed(path, kind, output);
+    return load_if_needed(path, kind, output, fit);
 }
 
 int hwed_app_clear_output_media(const char *output) {
@@ -1307,7 +1309,7 @@ static void media_failed(void) {
     }
     if (*app->restore_path &&
         strcmp(app->restore_path, app->loaded_path) != 0) {
-        if (load_if_needed(app->restore_path, app->restore_kind, NULL) == 0) {
+        if (load_if_needed(app->restore_path, app->restore_kind, NULL, NULL) == 0) {
             HWE_INFO("recovered to %s", app->restore_path);
             apply_playback_state();
         }
@@ -1513,7 +1515,7 @@ static void sync_output_skips(void) {
 }
 
 static void finish_media(const char *path, const char *kind) {
-    if (load_if_needed(path, kind, NULL) != 0) {
+    if (load_if_needed(path, kind, NULL, NULL) != 0) {
         return;
     }
     apply_playback_state();

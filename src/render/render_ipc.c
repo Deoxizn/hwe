@@ -22,6 +22,8 @@
 #include "log.h"
 #include "mpv.h"
 #include "render.h"
+
+#include "fit.h"
 #include "still.h"
 #include "strutil.h"
 #include "wayland.h"
@@ -217,11 +219,11 @@ static void handle_status(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c) 
                 continue;
             }
             if (asprintf(&next, "%s%s{\"name\":%s,\"path\":%s,\"kind\":\"%s\",\"ready\":%s,"
-                         "\"paused\":%s,\"has_video\":%s,\"time_pos\":%.3f,\"swaps\":%" PRIu64 "}",
+                         "\"paused\":%s,\"has_video\":%s,\"time_pos\":%.3f,\"swaps\":%" PRIu64 ",\"fit\":\"%s\"}",
                          per_output, strcmp(per_output, "[") == 0 ? "" : ",",
                          qname, qpath, ekind, eready ? "true" : "false",
                          epaused ? "true" : "false", evideo ? "true" : "false",
-                         etime, out->swaps) < 0) {
+                         etime, out->swaps, out->fit >= 0 ? hwe_fit_name(out->fit) : "") < 0) {
                 free(qname);
                 free(qpath);
                 break;
@@ -380,6 +382,14 @@ static void handle_load(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c, yy
     /* Optional "output": absent means all outputs (the old single-video
      * behaviour); present means only that output plays this video. */
     const char *output = output_name(root);
+    /* Optional "fit": how the video is fitted on that output. Absent keeps
+     * each renderer's old behaviour. */
+    yyjson_val *vfit = yyjson_obj_get(root, "fit");
+    int fit = vfit && yyjson_is_str(vfit) ? hwe_fit_parse(yyjson_get_str(vfit)) : -1;
+    if (vfit && fit < 0) {
+        send_err(c, "Unknown fit");
+        return;
+    }
     hwe_output_t *out = NULL;
     if (*output) {
         out = hwe_wayland_output_by_name(app->wl, output);
@@ -394,6 +404,7 @@ static void handle_load(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c, yy
         send_err(c, "Invalid local media path");
         return;
     }
+    if (out && fit >= 0) out->fit = fit;
     if (strcmp(kind, "video") == 0) {
         yyjson_val *vonce = yyjson_obj_get(root, "once");
         yyjson_val *vmute = yyjson_obj_get(root, "mute");
@@ -426,6 +437,7 @@ static void handle_load(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c, yy
             send_err(c, "video load failed");
             return;
         }
+        if (m && fit >= 0) hwe_mpv_set_fit(m, fit);
         if (!out && !prepare) {
             /* A global video supersedes every output's own video, except
              * while preparing an intro offscreen (its load must not blank

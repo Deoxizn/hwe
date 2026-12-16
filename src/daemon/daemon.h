@@ -37,6 +37,7 @@ typedef struct hwed_output_media {
     char name[128];
     char path[4096];
     char kind[16];
+    char fit[24];
     /* Readiness of this output's own video: pending from the load until the
      * renderer reports the output ready, with a deadline after which the
      * load fails instead of drawing nothing forever. ready/time_pos/swaps
@@ -153,7 +154,7 @@ typedef struct hwed_app {
 
 hwed_app_t *hwed_app_get(void);
 
-int hwed_app_set_output_media(const char *output, const char *path, const char *kind);
+int hwed_app_set_output_media(const char *output, const char *path, const char *kind, const char *fit);
 int hwed_app_clear_output_media(const char *output);
 
 void hwed_app_on_background_changed(const char *resolved_path);

@@ -60,8 +60,8 @@ int hwed_supervisor_feed_stop(struct hwed_supervisor *s) {
 int hwed_supervisor_pause(struct hwed_supervisor *s) { s->paused = true; return 0; }
 int hwed_supervisor_resume(struct hwed_supervisor *s) { s->paused = false; return 0; }
 int hwed_supervisor_load(struct hwed_supervisor *s, const char *path, const char *kind,
-                         const char *from, bool hold, const char *output) {
-    s->loads++; (void)path; (void)kind; (void)from; (void)output;
+                         const char *from, bool hold, const char *output, const char *fit) {
+    s->loads++; (void)path; (void)kind; (void)from; (void)output; (void)fit;
     s->last_hold = hold;
     return s->fail_load ? -1 : 0;
 }
@@ -1137,7 +1137,7 @@ int main(void) {
         g_app.shell_stop_at_ms = 0;
         g_app.shell_resync = false;
         calls = shell_plugin_calls;
-        CHECK(hwed_app_set_output_media("HDMI-A-1", "/video.mp4", "video") == 0);
+        CHECK(hwed_app_set_output_media("HDMI-A-1", "/video.mp4", "video", "") == 0);
         CHECK(g_app.output_media_count == 1);
         CHECK(g_app.engine == HWE_ENGINE_RENDERER);
         CHECK(shell_plugin_calls == calls && g_app.shell_enabled == 1);
@@ -1188,7 +1188,7 @@ int main(void) {
         g_app.media_pending = true;
         g_app.media_ready = false;
         calls = shell_plugin_calls;
-        CHECK(hwed_app_set_output_media("DP-1", "/scoped.mp4", "video") == 0);
+        CHECK(hwed_app_set_output_media("DP-1", "/scoped.mp4", "video", "") == 0);
         CHECK(g_app.output_media_count == 1);
         CHECK(g_app.handoff_pending && shell_plugin_calls == calls);
         CHECK(g_app.output_media[0].pending);
@@ -1219,7 +1219,7 @@ int main(void) {
         g_app.media_pending = false;
         g_app.shell_stop_at_ms = 0;
         g_app.shell_resync = false;
-        CHECK(hwed_app_set_output_media("HDMI-A-1", "/video.mp4", "video") == 0);
+        CHECK(hwed_app_set_output_media("HDMI-A-1", "/video.mp4", "video", "") == 0);
         CHECK(g_app.output_media[0].pending);
         /* The renderer has not drawn it yet: still pending. */
         snprintf(supervisor_reply, sizeof(supervisor_reply),
@@ -1238,7 +1238,7 @@ int main(void) {
         CHECK(g_app.output_media[0].time_pos == 1.5 && g_app.output_media[0].swaps == 12);
         /* A second output that never becomes ready fails at its deadline:
          * the entry clears and the still's shell takes over again. */
-        CHECK(hwed_app_set_output_media("DP-1", "/other.mp4", "video") == 0);
+        CHECK(hwed_app_set_output_media("DP-1", "/other.mp4", "video", "") == 0);
         CHECK(g_app.output_media_count == 2);
         g_app.output_media[1].deadline_ms = 0;
         {

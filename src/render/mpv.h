@@ -13,6 +13,7 @@ int hwe_mpv_load(struct hwe_mpv *m, const char *path, bool loop);
 void hwe_mpv_stop(struct hwe_mpv *m);
 void hwe_mpv_set_paused(struct hwe_mpv *m, bool paused);
 void hwe_mpv_set_muted(struct hwe_mpv *m, bool muted);
+void hwe_mpv_set_fit(struct hwe_mpv *m, int fit);
 bool hwe_mpv_eof(struct hwe_mpv *m);
 
 bool hwe_mpv_has_video(struct hwe_mpv *m);

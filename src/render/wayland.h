@@ -31,6 +31,8 @@ typedef struct hwe_output {
     int released;
     int skip_render;
     int drm_off;
+    /* Per-output fit (hwe_fit_t), -1 when no caller chose one. */
+    int fit;
     /* The last draw was a frame of a running fade, so the next frame
      * callback draws again. */
     int fading;
