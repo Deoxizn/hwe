@@ -94,6 +94,11 @@ render_feed_test = executable('hwe-render-feed-test',
   link_args : ['-Wl,--gc-sections'])
 test('render-feed', render_feed_test)
 
+fit_test = executable('hwe-fit-test',
+  files('fit.c', '../src/render/fit.c'),
+  include_directories : include_directories('../src/render'))
+test('fit', fit_test)
+
 transition_test = executable('hwe-transition-test',
   files('transition.c', '../src/render/still.c',
     '../src/render/render_ipc.c', '../src/render/feed.c') + common_sources + yyjson_sources +

@@ -6,6 +6,7 @@ render_sources = files(
   'still.c',
   'render_ipc.c',
   'feed.c',
+  'fit.c',
 )
 
 hwe_render = executable('hwe-render',
