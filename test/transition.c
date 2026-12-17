@@ -113,7 +113,7 @@ static int init_display(void) {
         CHECK(hwe_egl_prepare_output(app.egl, out) == 0);
     }
     outputs[0].next = &outputs[1];
-    app.mpv = hwe_mpv_new(&wl);
+    app.mpv = hwe_mpv_new(&wl, false);
     CHECK(app.mpv);
     printf("OpenGL renderer: %s\n", glGetString(GL_RENDERER));
     int sockets[2];

@@ -96,7 +96,7 @@ struct hwe_mpv *hwe_app_feed_mpv(void) {
  * Creation is expensive (EGL/CUDA init), so it never happens at startup. */
 static int ensure_output_mpv(hwe_app_t *app, hwe_output_t *out) {
     if (!out->mpv) {
-        out->mpv = hwe_mpv_new(app->wl);
+        out->mpv = hwe_mpv_new(app->wl, true);
         if (!out->mpv) {
             return -1;
         }

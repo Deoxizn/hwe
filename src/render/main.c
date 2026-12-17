@@ -156,7 +156,7 @@ int main(int argc, char **argv) {
     }
     hwe_wayland_set_egl(g_app.wl, g_app.egl);
     hwe_app_on_outputs_changed();
-    g_app.mpv = hwe_mpv_new(g_app.wl);
+    g_app.mpv = hwe_mpv_new(g_app.wl, false);
     if (!g_app.mpv) {
         HWE_ERROR("libmpv init failed");
         cleanup();

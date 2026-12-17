@@ -277,7 +277,7 @@ static void check_fence_leak(struct hwe_mpv *m) {
     mpv_free(version);
 }
 
-struct hwe_mpv *hwe_mpv_new(struct hwe_wayland *wl) {
+struct hwe_mpv *hwe_mpv_new(struct hwe_wayland *wl, bool per_output) {
     struct hwe_mpv *m;
     mpv_render_param rparams[4];
     int nparams = 0;
@@ -314,8 +314,12 @@ struct hwe_mpv *hwe_mpv_new(struct hwe_wayland *wl) {
     mpv_request_log_messages(m->handle, "warn");
     set_opt(m->handle, "vo", "libmpv");
     const char *hwdec_override = getenv("HWE_HWDEC");
-    set_opt(m->handle, "hwdec",
-            hwdec_override && *hwdec_override ? hwdec_override : default_hwdec(vendor, renderer));
+    /* A second libmpv instance competing for the same GPU can miss frames
+     * with the fixed interop (mpv itself suggests --hwdec=auto for the A/V
+     * desync). Let mpv negotiate for per-output instances only. */
+    const char *hwdec_choice = hwdec_override && *hwdec_override ? hwdec_override : default_hwdec(vendor, renderer);
+    if (per_output && !(hwdec_override && *hwdec_override)) hwdec_choice = "auto";
+    set_opt(m->handle, "hwdec", hwdec_choice);
     /* HWE backgrounds are wallpapers, so every instance plays muted, always
      * (Devi 2026-12-07: "It's supposed to be a WP not a video playing").
      * There is no config to unmute and no primary-output exception. Cover

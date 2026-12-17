@@ -6,7 +6,7 @@ struct hwe_mpv;
 struct hwe_wayland;
 struct hwe_output;
 
-struct hwe_mpv *hwe_mpv_new(struct hwe_wayland *wl);
+struct hwe_mpv *hwe_mpv_new(struct hwe_wayland *wl, bool per_output);
 void hwe_mpv_free(struct hwe_mpv *m);
 
 int hwe_mpv_load(struct hwe_mpv *m, const char *path, bool loop);
