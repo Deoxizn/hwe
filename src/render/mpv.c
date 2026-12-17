@@ -41,6 +41,8 @@ struct hwe_mpv {
     /* mpv has decoded a frame of the current file. Drawing earlier renders
      * black, which would cover the still the video replaces. */
     bool has_frame;
+    /* A frame arrived before mpv finished the file; it counts once loaded. */
+    bool frame_seen;
     int video_w;
     int video_h;
     /* The fit the output asked for (-1 none), and the output size it is
@@ -705,12 +707,17 @@ bool hwe_mpv_process_updates(struct hwe_mpv *m) {
         if (event->event_id == MPV_EVENT_START_FILE) {
             m->file_loaded = false;
             m->has_frame = false;
+            m->frame_seen = false;
             m->ready = false;
             m->eof = false;
             m->has_video = true;
             m->error[0] = '\0';
         } else if (event->event_id == MPV_EVENT_FILE_LOADED) {
             m->file_loaded = true;
+            /* The first frame can be reported before the file-loaded event;
+             * without this the render loop would wait for a frame that has
+             * already arrived and never draw the video. */
+            if (m->frame_seen) m->has_frame = true;
             m->size_stale = false;
             apply_fit(m);
         } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
@@ -748,7 +755,10 @@ bool hwe_mpv_process_updates(struct hwe_mpv *m) {
     }
     hwe_egl_make_current(hwe_app_get()->egl);
     flags = mpv_render_context_update(m->ctx);
-    if ((flags & MPV_RENDER_UPDATE_FRAME) && m->file_loaded) m->has_frame = true;
+    if (flags & MPV_RENDER_UPDATE_FRAME) {
+        m->frame_seen = true;
+        if (m->file_loaded) m->has_frame = true;
+    }
     /* A frame drawn before mpv reported the video's size does not count as
      * ready. A paused video sends no further frame, so its size arriving
      * draws it again. */
