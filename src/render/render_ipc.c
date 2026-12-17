@@ -14,6 +14,8 @@
 
 #include "yyjson.h"
 
+#include "egl.h"
+
 #include "common_ipc.h"
 #include "display_state.h"
 #include "feed.h"
@@ -96,6 +98,13 @@ struct hwe_mpv *hwe_app_feed_mpv(void) {
  * Creation is expensive (EGL/CUDA init), so it never happens at startup. */
 static int ensure_output_mpv(hwe_app_t *app, hwe_output_t *out) {
     if (!out->mpv) {
+        /* mpv_render_context_create needs the GL context current. This runs
+         * from the render thread's IPC handler, which does not make it
+         * current for every command; a context-less create succeeds but the
+         * instance never delivers video params or frames. */
+        if (hwe_egl_make_current(app->egl) != 0) {
+            return -1;
+        }
         out->mpv = hwe_mpv_new(app->wl, true);
         if (!out->mpv) {
             return -1;
