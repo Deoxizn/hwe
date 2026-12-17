@@ -1254,6 +1254,11 @@ int main(void) {
                  "\"kind\":\"video\",\"ready\":false,\"time_pos\":-1,\"swaps\":0}]}");
         g_app.output_media[0].pending = true;
         g_app.output_media[0].deadline_ms = 0;
+        g_app.output_media[0].hard_deadline_ms = monotonic_ms() + 5000;
+        check_output_media_ready();
+        CHECK(g_app.output_media_count == 1 && g_app.output_media[0].pending);
+        g_app.output_media[0].deadline_ms = 0;
+        g_app.output_media[0].hard_deadline_ms = 0;
         check_output_media_ready();
         CHECK(g_app.output_media_count == 0 && g_app.engine == HWE_ENGINE_SHELL);
         snprintf(supervisor_reply, sizeof(supervisor_reply), "{\"status\":\"ok\"}");

@@ -48,6 +48,10 @@ typedef struct hwed_output_media {
     double time_pos;
     uint64_t swaps;
     int64_t deadline_ms;
+    /* A second per-output mpv instance initializes its EGL/CUDA context
+     * lazily and can outlast the normal deadline. Extend up to this point
+     * while the renderer shows the video still initializing. */
+    int64_t hard_deadline_ms;
 } hwed_output_media_t;
 
 typedef struct hwed_app {

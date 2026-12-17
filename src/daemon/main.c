@@ -160,6 +160,7 @@ static int load_if_needed(const char *path, const char *kind, const char *output
         slot->time_pos = -1;
         slot->swaps = 0;
         slot->deadline_ms = monotonic_ms() + MEDIA_READY_TIMEOUT_MS;
+        slot->hard_deadline_ms = monotonic_ms() + MEDIA_READY_TIMEOUT_MS * 3;
         return 0;
     }
     if (strcmp(app->loaded_path, path) == 0 && strcmp(app->loaded_kind, kind) == 0) {
@@ -1435,6 +1436,15 @@ static void check_output_media_ready(void) {
             }
         }
         if (now >= slot->deadline_ms) {
+            /* The first video on an output pays for a new mpv instance and
+             * its CUDA context. While mpv has not reported a position yet,
+             * extend up to the hard deadline instead of falling back. */
+            if (entry && slot->time_pos < 0 && now < slot->hard_deadline_ms &&
+                yyjson_equals_str(yyjson_obj_get(entry, "path"), slot->path)) {
+                slot->deadline_ms = now + MEDIA_READY_TIMEOUT_MS;
+                HWE_INFO("per-output media still initializing: %s -> %s", slot->name, slot->path);
+                continue;
+            }
             HWE_WARN("per-output media did not start: %s -> %s", slot->name, slot->path);
             hwed_supervisor_stop_output(app->supervisor, slot->name);
             memmove(&app->output_media[i], &app->output_media[i + 1],
