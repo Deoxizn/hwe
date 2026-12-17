@@ -824,9 +824,10 @@ void hwe_wayland_render_pending(struct hwe_wayland *wl) {
                         int vw = 0, vh = 0;
                         hwe_mpv_video_size(eff, &vw, &vh);
                         last_hold_log = now;
-                        HWE_INFO("holding %s for its first frame: frame=%d ready=%d size=%dx%d paused=%d video_off=%d has_video=%d hwdec=%s",
+                        HWE_INFO("holding %s for its first frame: frame=%d ready=%d size=%dx%d paused=%d video_off=%d has_video=%d hwdec=%s error=%s path=%s",
                                  out->name, hwe_mpv_has_frame(eff), hwe_mpv_ready(eff), vw, vh,
-                                 out->paused, out->video_off, hwe_mpv_has_video(eff), hwe_mpv_hwdec(eff));
+                                 out->paused, out->video_off, hwe_mpv_has_video(eff), hwe_mpv_hwdec(eff),
+                                 hwe_mpv_error(eff), hwe_mpv_path(eff));
                     }
                     out->frame_pending = 1;
                     continue;
