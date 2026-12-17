@@ -43,6 +43,15 @@ struct hwe_mpv {
     bool has_frame;
     int video_w;
     int video_h;
+    /* The fit the output asked for (-1 none), and the output size it is
+     * computed against. Re-applied whenever mpv reports a new video size or
+     * finishes a load, because those arrive after the load call returns. */
+    int desired_fit;
+    int out_w;
+    int out_h;
+    /* A load marks the cached size stale; it is ignored for the fit until mpv
+     * reports a size or finishes the load. The ready path keeps reading it. */
+    bool size_stale;
     /* The core sends these values as property events. A synchronous read on
      * the render thread can wait 200 ms while the core waits for this thread. */
     char hwdec_current[64];
@@ -52,6 +61,8 @@ struct hwe_mpv {
     /* See no_fence_sync. */
     bool drop_fences;
 };
+
+static void apply_fit(struct hwe_mpv *m);
 
 static void on_mpv_wakeup(void *data) {
     struct hwe_mpv *m = data;
@@ -288,6 +299,7 @@ struct hwe_mpv *hwe_mpv_new(struct hwe_wayland *wl) {
         free(m);
         return NULL;
     }
+    m->desired_fit = -1;
     m->handle = mpv_create();
     if (!m->handle) {
         close(m->wakeup_pipe[0]);
@@ -540,6 +552,9 @@ int hwe_mpv_load(struct hwe_mpv *m, const char *path, bool loop) {
         cmd[1] = edl;
     }
     mpv_set_property_string(m->handle, "loop-file", loop ? "inf" : "no");
+    /* The old file's size would miscompute the new fit. Do not zero it: mpv
+     * does not re-send an unchanged size, and the ready path needs it. */
+    m->size_stale = true;
     rc = mpv_command(m->handle, cmd);
     free(edl);
     if (rc < 0) {
@@ -602,17 +617,12 @@ void hwe_mpv_set_muted(struct hwe_mpv *m, bool muted) {
     mpv_set_property(m->handle, "mute", MPV_FORMAT_FLAG, &v);
 }
 
-/* Video is drawn by mpv itself, so its fit becomes mpv settings: keepaspect,
- * logarithmic video-zoom, and panscan for the cropped modes. */
-void hwe_mpv_set_fit(struct hwe_mpv *m, int fit, int tex_w, int tex_h, int out_w, int out_h) {
-    int keep = 1;
-    double zoom = 0.0;
-    double pan = 0.0;
-    if (!m || !m->handle) return;
-    hwe_fit_video(fit, tex_w, tex_h, out_w, out_h, &keep, &zoom, &pan);
-    mpv_set_property_string(m->handle, "keepaspect", keep ? "yes" : "no");
-    mpv_set_property(m->handle, "video-zoom", MPV_FORMAT_DOUBLE, &zoom);
-    mpv_set_property(m->handle, "panscan", MPV_FORMAT_DOUBLE, &pan);
+/* Store the fit an output asked for and apply it with what is known now.
+ * mpv reports the real video size later, and apply_fit runs again then. */
+void hwe_mpv_set_fit(struct hwe_mpv *m, int fit) {
+    if (!m) return;
+    m->desired_fit = fit;
+    apply_fit(m);
 }
 
 bool hwe_mpv_eof(struct hwe_mpv *m) {
@@ -654,6 +664,20 @@ int hwe_mpv_video_size(struct hwe_mpv *m, int *w, int *h) {
     return m && m->video_w > 0 && m->video_h > 0 ? 0 : -1;
 }
 
+/* Apply the stored fit with whatever is known now. Called on the load, on every
+ * size or file-loaded event, and when the output size changes. */
+static void apply_fit(struct hwe_mpv *m) {
+    int keep = 1;
+    double zoom = 0.0;
+    double pan = 0.0;
+    if (!m || !m->handle || m->desired_fit < 0) return;
+    hwe_fit_video(m->desired_fit, m->size_stale ? 0 : m->video_w, m->size_stale ? 0 : m->video_h,
+                  m->out_w, m->out_h, &keep, &zoom, &pan);
+    mpv_set_property_string(m->handle, "keepaspect", keep ? "yes" : "no");
+    mpv_set_property(m->handle, "video-zoom", MPV_FORMAT_DOUBLE, &zoom);
+    mpv_set_property(m->handle, "panscan", MPV_FORMAT_DOUBLE, &pan);
+}
+
 int hwe_mpv_fd(struct hwe_mpv *m) {
     return m ? m->wakeup_pipe[0] : -1;
 }
@@ -680,6 +704,8 @@ bool hwe_mpv_process_updates(struct hwe_mpv *m) {
             m->error[0] = '\0';
         } else if (event->event_id == MPV_EVENT_FILE_LOADED) {
             m->file_loaded = true;
+            m->size_stale = false;
+            apply_fit(m);
         } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
             mpv_event_property *property = event->data;
             if (property && property->format == MPV_FORMAT_FLAG && property->data &&
@@ -688,9 +714,11 @@ bool hwe_mpv_process_updates(struct hwe_mpv *m) {
             } else if (property && strcmp(property->name, "dwidth") == 0) {
                 resized |= m->video_w != property_size(property);
                 m->video_w = property_size(property);
+                m->size_stale = false;
             } else if (property && strcmp(property->name, "dheight") == 0) {
                 resized |= m->video_h != property_size(property);
                 m->video_h = property_size(property);
+                m->size_stale = false;
             } else if (property && strcmp(property->name, "hwdec-current") == 0) {
                 snprintf(m->hwdec_current, sizeof(m->hwdec_current), "%s",
                          property->format == MPV_FORMAT_STRING && property->data
@@ -707,6 +735,7 @@ bool hwe_mpv_process_updates(struct hwe_mpv *m) {
             }
         }
     }
+    if (resized) apply_fit(m);
     if (!m->ctx) {
         return false;
     }
@@ -761,6 +790,12 @@ void hwe_mpv_render_output(struct hwe_mpv *m, struct hwe_output *out) {
     hwe_output_buffer_size(out, &w, &h);
     if (w <= 0 || h <= 0) {
         return;
+    }
+    if (m->out_w != w || m->out_h != h || (out->fit >= 0 && m->desired_fit != out->fit)) {
+        m->out_w = w;
+        m->out_h = h;
+        if (out->fit >= 0) m->desired_fit = out->fit;
+        apply_fit(m);
     }
     fbo.fbo = 0;
     fbo.w = w;

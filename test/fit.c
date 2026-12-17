@@ -71,6 +71,25 @@ int main(void) {
         CHECK(keep == 1 && pan == 1);
     }
 
+    /* A zero size still lets stretch drop the aspect, and the other modes
+     * stay neutral until mpv reports the real size. */
+    {
+        int keep = -1;
+        double zoom = -1, pan = -1;
+        hwe_fit_video(HWE_FIT_STRETCH, 0, 0, 100, 100, &keep, &zoom, &pan);
+        CHECK(keep == 0);
+        hwe_fit_video(HWE_FIT_ZOOM, 0, 0, 100, 100, &keep, &zoom, &pan);
+        CHECK(keep == 1 && near(zoom, 0) && near(pan, 0));
+        /* The same mode with the size that arrives later is recomputed, not
+         * kept from an earlier file. */
+        hwe_fit_video(HWE_FIT_FILL_H, 100, 50, 400, 100, &keep, &zoom, &pan);
+        {
+            double first = zoom;
+            hwe_fit_video(HWE_FIT_FILL_H, 100, 200, 400, 100, &keep, &zoom, &pan);
+            CHECK(!near(first, zoom));
+        }
+    }
+
     /* Names and parsing. */
     CHECK(hwe_fit_parse("stretch") == HWE_FIT_STRETCH);
     CHECK(hwe_fit_parse("fitHeight") == HWE_FIT_FILL_V);

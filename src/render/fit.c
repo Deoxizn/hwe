@@ -102,6 +102,8 @@ void hwe_fit_video(int fit, int tex_w, int tex_h, int out_w, int out_h,
     int keep = 1;
     double zoom = 0.0;
     double pan = 0.0;
+    /* Stretch needs no size: keepaspect=no is right the moment it is asked. */
+    if (fit == HWE_FIT_STRETCH) keep = 0;
     if (tex_w > 0 && tex_h > 0 && out_w > 0 && out_h > 0) {
         double contain = fmin((double)out_w / tex_w, (double)out_h / tex_h);
         double want = contain;

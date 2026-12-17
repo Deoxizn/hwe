@@ -437,12 +437,7 @@ static void handle_load(struct hwe_render_ipc *ipc, struct hwe_ipc_client *c, yy
             send_err(c, "video load failed");
             return;
         }
-        if (m && out && fit >= 0) {
-            int vw = 0, vh = 0, ow = 0, oh = 0;
-            hwe_mpv_video_size(m, &vw, &vh);
-            hwe_output_buffer_size(out, &ow, &oh);
-            hwe_mpv_set_fit(m, fit, vw, vh, ow, oh);
-        }
+        if (m && fit >= 0) hwe_mpv_set_fit(m, fit);
         if (!out && !prepare) {
             /* A global video supersedes every output's own video, except
              * while preparing an intro offscreen (its load must not blank

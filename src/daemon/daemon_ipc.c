@@ -114,9 +114,10 @@ static void handle_status(struct hwe_ipc_client *c) {
             }
         }
         if (asprintf(&next, "%s%s{\"output\":%s,\"path\":%s,\"kind\":\"%s\","
-                     "\"pending\":%s,\"ready\":%s,\"time_pos\":%.3f,\"swaps\":%" PRIu64 "}",
+                     "\"fit\":\"%s\",\"pending\":%s,\"ready\":%s,\"time_pos\":%.3f,\"swaps\":%" PRIu64 "}",
                      output_media, strcmp(output_media, "[") == 0 ? "" : ",",
                      qname, qpath, app->output_media[i].kind,
+                     app->output_media[i].fit,
                      app->output_media[i].pending ? "true" : "false",
                      ready ? "true" : "false", time_pos, swaps) < 0) {
             free(qname);
