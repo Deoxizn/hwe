@@ -52,6 +52,8 @@ struct hwe_mpv {
     /* A load marks the cached size stale; it is ignored for the fit until mpv
      * reports a size or finishes the load. The ready path keeps reading it. */
     bool size_stale;
+    /* Reply ids for the asynchronous fit property writes. */
+    uint64_t fit_reply;
     /* The core sends these values as property events. A synchronous read on
      * the render thread can wait 200 ms while the core waits for this thread. */
     char hwdec_current[64];
@@ -673,9 +675,14 @@ static void apply_fit(struct hwe_mpv *m) {
     if (!m || !m->handle || m->desired_fit < 0) return;
     hwe_fit_video(m->desired_fit, m->size_stale ? 0 : m->video_w, m->size_stale ? 0 : m->video_h,
                   m->out_w, m->out_h, &keep, &zoom, &pan);
-    mpv_set_property_string(m->handle, "keepaspect", keep ? "yes" : "no");
-    mpv_set_property(m->handle, "video-zoom", MPV_FORMAT_DOUBLE, &zoom);
-    mpv_set_property(m->handle, "panscan", MPV_FORMAT_DOUBLE, &pan);
+    /* This runs from the render thread (size and file-loaded events, output
+     * resize). A synchronous set can wait for the mpv core, which may be
+     * waiting for this thread to consume a frame, so post them instead. */
+    int keep_flag = keep ? 1 : 0;
+    m->fit_reply += 3;
+    mpv_set_property_async(m->handle, m->fit_reply - 3, "keepaspect", MPV_FORMAT_FLAG, &keep_flag);
+    mpv_set_property_async(m->handle, m->fit_reply - 2, "video-zoom", MPV_FORMAT_DOUBLE, &zoom);
+    mpv_set_property_async(m->handle, m->fit_reply - 1, "panscan", MPV_FORMAT_DOUBLE, &pan);
 }
 
 int hwe_mpv_fd(struct hwe_mpv *m) {
