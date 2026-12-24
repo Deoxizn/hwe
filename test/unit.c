@@ -71,7 +71,7 @@ static void test_config_defaults(void) {
     hwe_config_t cfg;
     hwe_config_defaults(&cfg);
     CHECK(cfg.pause_fullscreen, "default pause fullscreen");
-    CHECK(!cfg.pause_occupied_workspace, "default do not pause occupied");
+    CHECK(cfg.pause_occupied_workspace, "default pause occupied");
     CHECK(!cfg.battery_poster, "default no battery poster");
     CHECK(strcmp(cfg.battery_mode, "play") == 0, "default battery mode");
     CHECK(cfg.gif_fps == 20, "default gif fps");

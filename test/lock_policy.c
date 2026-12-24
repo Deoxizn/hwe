@@ -5,7 +5,7 @@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
 
 struct hwed_power { bool locked; bool sleeping; bool battery; int fd; int64_t retry_at; };
-struct hwed_hypr { bool locked; bool off; bool fullscreen; int event_fd; int monitor_refreshes; };
+struct hwed_hypr { bool locked; bool off; bool fullscreen; bool visible; int event_fd; int monitor_refreshes; };
 struct hwed_supervisor { int starts; int stops; bool feeding; bool paused; bool fail_start; bool fail_load; int loads; bool down; bool last_hold; bool late_ready; };
 static char covered_names[1024];
 static int skip_sends;
@@ -41,7 +41,7 @@ int64_t hwed_power_retry_at_ms(struct hwed_power *p) { return p && p->fd < 0 ? p
 bool hwed_hypr_locked(struct hwed_hypr *h) { return h && h->locked; }
 bool hwed_hypr_all_monitors_off(struct hwed_hypr *h) { return h && h->off; }
 bool hwed_hypr_any_fullscreen(struct hwed_hypr *h) { return h && h->fullscreen; }
-bool hwed_hypr_any_window_visible(struct hwed_hypr *h) { (void)h; return false; }
+bool hwed_hypr_any_window_visible(struct hwed_hypr *h) { return h && h->visible; }
 bool hwed_hypr_animations_off(struct hwed_hypr *h) { (void)h; return false; }
 int hwed_hypr_event_fd(struct hwed_hypr *h) { return h ? h->event_fd : -1; }
 void hwed_hypr_refresh_monitors(struct hwed_hypr *h) { if (h) h->monitor_refreshes++; }
@@ -225,6 +225,22 @@ int main(void) {
     power.battery = false;
     hwed_policy_recompute(g_app.policy);
     CHECK(!hwed_policy_should_poster(g_app.policy));
+
+    /* Occupied workspaces pause video by default, unless the user turns it off. */
+    g_app.config.pause_occupied_workspace = true;
+    hypr.visible = true;
+    hwed_policy_recompute(g_app.policy);
+    CHECK(hwed_policy_should_pause(g_app.policy));
+    CHECK(strcmp(hwed_policy_reason(g_app.policy), "occupied") == 0);
+    hypr.visible = false;
+    hwed_policy_recompute(g_app.policy);
+    CHECK(!hwed_policy_should_pause(g_app.policy));
+    g_app.config.pause_occupied_workspace = false;
+    hypr.visible = true;
+    hwed_policy_recompute(g_app.policy);
+    CHECK(!hwed_policy_should_pause(g_app.policy));
+    hypr.visible = false;
+    g_app.config.pause_occupied_workspace = true;
 
     /* A still background belongs to the shell and never starts the renderer. */
     renderer.starts = 0;

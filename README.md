@@ -201,9 +201,9 @@ hwe raw '{"cmd":"pause"}'
 
 ## Pause policy
 
-By default the wallpaper keeps moving. The engine pauses only for real
-interruptions: a fullscreen window, the lock screen, monitor DPMS off,
-and sleep. Reasons in priority order:
+The engine pauses for real interruptions (a fullscreen window, the lock
+screen, monitor DPMS off, sleep) and, by default, when every active output
+shows a window. Reasons in priority order:
 
 1. `manual` pause from `hwe pause`.
 2. `sleep` pauses playback before suspend.
@@ -218,8 +218,9 @@ and sleep. Reasons in priority order:
    is the same as poster mode.
 8. `blocklist` while a listed process runs. Off by default.
 9. `fullscreen` applies when fullscreen windows cover all active outputs. Hidden workspaces do not count.
-10. `occupied` applies when all active outputs have visible windows. Off by default, enable with
-   `occupied_workspace = true` to save power on busy desktops.
+10. `occupied` applies when all active outputs have visible windows. On by default to
+    save power on busy desktops. Set `occupied_workspace = false` to keep video loops
+    moving while windows are open.
 
 Idle pauses are optional. Wire the `hwe-idle` helper into `hypridle`
 and it sets the idle pause. `hwe resume` clears only the manual pause,
@@ -352,7 +353,7 @@ Unknown keys produce a warning.
 | Section | Key | Default | Accepted values |
 | --- | --- | --- | --- |
 | `pause` | `fullscreen` | `true` | Boolean |
-| `pause` | `occupied_workspace` | `false` | Boolean |
+| `pause` | `occupied_workspace` | `true` | Boolean |
 | `pause` | `battery_poster` | `false` | Boolean |
 | `pause` | `battery_mode` | `"play"` | `"play"`, `"pause"`, `"poster"` |
 | `pause` | `blocklist` | `[]` | At most 16 process names, at most 63 bytes per name |

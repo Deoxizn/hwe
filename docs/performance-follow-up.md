@@ -287,7 +287,7 @@ References: `src/render/render_ipc.c:115–124`, `src/render/mpv.c:241–246`, `
 ## Priority 2: Repair the benchmark method
 
 The original script labeled states without verifying them.
-With the default configuration, visible ordinary windows do not cause the `policy-paused` state.
+Visible ordinary windows pause playback with the default configuration (`occupied_workspace = true`).
 An existing manual pause can also invalidate the `video-playing` state.
 
 - [x] Save the initial manual-pause and animation-override flags.

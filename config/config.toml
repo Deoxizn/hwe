@@ -2,9 +2,9 @@
 [pause]
 # Pause video when a fullscreen window shows. On by default.
 fullscreen = true
-# Pause video when any window shows. Off by default so the wallpaper moves.
-# Turn this on to save power on busy desktops. Stills stay visible regardless.
-occupied_workspace = false
+# Pause video when any window shows. On by default to save power on busy
+# desktops. Set false to keep the wallpaper moving. Stills stay visible regardless.
+occupied_workspace = true
 # Show a still poster instead of video while on battery. Off by default so
 # the wallpaper keeps moving on battery. Turn on for longer battery life.
 battery_poster = false

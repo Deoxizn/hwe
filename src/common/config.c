@@ -12,7 +12,7 @@
 void hwe_config_defaults(hwe_config_t *cfg) {
     memset(cfg, 0, sizeof(*cfg));
     cfg->pause_fullscreen = true;
-    cfg->pause_occupied_workspace = false;
+    cfg->pause_occupied_workspace = true;
     cfg->battery_poster = false;
     snprintf(cfg->battery_mode, sizeof(cfg->battery_mode), "play");
     cfg->gif_fps = 20;
