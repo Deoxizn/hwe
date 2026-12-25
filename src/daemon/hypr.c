@@ -219,7 +219,10 @@ void hwed_hypr_tick(struct hwed_hypr *h) {
     bool disconnected = h->event_fd < 0;
     reconnect(h);
     if (disconnected && h->event_fd >= 0) hwed_hypr_refresh(h);
-    else hwed_hypr_refresh_monitors(h);
+    else {
+        hwed_hypr_refresh_clients(h);
+        hwed_hypr_refresh_monitors(h);
+    }
 }
 
 struct hwed_hypr *hwed_hypr_new(void) {
@@ -276,15 +279,18 @@ int hwed_hypr_poll(struct hwed_hypr *h) {
                    event_is(event, "movewindowv2") || event_is(event, "changefloatingmode") ||
                    event_is(event, "minimized") || event_is(event, "pin") ||
                    event_is(event, "changegroupactive") || event_is(event, "togglegroup") ||
-                   event_is(event, "moveintogroup") || event_is(event, "moveoutofgroup")) {
+                   event_is(event, "moveintogroup") || event_is(event, "moveoutofgroup") ||
+                   event_is(event, "activewindow") || event_is(event, "activewindowv2")) {
             need_clients = true;
         } else if (event_is(event, "workspace") || event_is(event, "workspacev2") ||
                    event_is(event, "activespecial") || event_is(event, "activespecialv2") ||
                    event_is(event, "moveworkspace") || event_is(event, "moveworkspacev2") ||
                    event_is(event, "destroyworkspace") || event_is(event, "destroyworkspacev2") ||
                    event_is(event, "monitoradded") || event_is(event, "monitoraddedv2") ||
-                   event_is(event, "monitorremoved") || event_is(event, "monitorremovedv2")) {
+                   event_is(event, "monitorremoved") || event_is(event, "monitorremovedv2") ||
+                   event_is(event, "focusedmon") || event_is(event, "focusedmonv2")) {
             need_monitors = true;
+            need_clients = true;
         }
         consumed = (size_t)(nl - h->event_buf) + 1;
     }
